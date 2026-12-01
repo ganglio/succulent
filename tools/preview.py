@@ -1,0 +1,125 @@
+"""Render succulents and UI screens to PNG on the desktop (needs Pillow).
+
+    python tools/preview.py gallery [N]        N random seeds at full size
+    python tools/preview.py growth [SEED_NO]   one seed at several ages
+    python tools/preview.py life [SEED_NO]     one simulated life, one frame a day
+    python tools/preview.py screens            every UI screen
+
+SEED_NO makes the random seed reproducible. PNGs go to ./out/.
+The preview uses Pillow's built-in font, so text widths differ slightly from
+the badge's pixel font; shapes are drawn from the exact same ops.
+"""
+
+import os
+import random
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "apps", "succulent"))
+
+from PIL import Image, ImageDraw, ImageFont  # noqa: E402
+
+import plant  # noqa: E402
+import scene  # noqa: E402
+import seed as seedlib  # noqa: E402
+import sim  # noqa: E402
+
+W, H = plant.W, plant.H
+SHADE = (0, 85, 170, 255)
+OUT = os.path.join(os.path.dirname(__file__), "..", "out")
+
+
+def render(ops, zoom=1):
+    img = Image.new("L", (W, H), 255)
+    d = ImageDraw.Draw(img)
+    fonts = {}
+    for op in ops:
+        k = op[0]
+        if k == "poly":
+            _, pts, fill, outline = op
+            d.polygon(pts, fill=None if fill is None else SHADE[fill],
+                      outline=None if outline is None else SHADE[outline])
+        elif k == "line":
+            _, x1, y1, x2, y2, w, sh = op
+            d.line([(x1, y1), (x2, y2)], fill=SHADE[sh], width=max(1, round(w)))
+        elif k == "text":
+            _, s, x, y, size, sh, align = op
+            f = fonts.setdefault(size, ImageFont.load_default(size=7 + 5 * size))
+            tw = d.textlength(s, font=f)
+            x = x - tw / 2 if align == "c" else x - tw if align == "r" else x
+            d.text((x, y), s, fill=SHADE[sh], font=f)
+    return img.resize((W * zoom, H * zoom), Image.NEAREST) if zoom != 1 else img
+
+
+def sheet(frames, cols, zoom=2, gap=4):
+    rows = (len(frames) + cols - 1) // cols
+    cw, ch = W * zoom, H * zoom
+    out = Image.new("L", (cols * (cw + gap) + gap, rows * (ch + gap) + gap), 120)
+    for i, f in enumerate(frames):
+        out.paste(f, (gap + (i % cols) * (cw + gap), gap + (i // cols) * (ch + gap)))
+    return out
+
+
+def save(img, name):
+    os.makedirs(OUT, exist_ok=True)
+    path = os.path.join(OUT, name)
+    img.save(path)
+    print(path)
+
+
+def full(sd, size=1.0, droop=0.0, bloom=1.0, dead=False):
+    return plant.build(sd, size, droop, bloom, dead) + scene._soil()
+
+
+def cmd_gallery(n=12, rng_seed=None):
+    rnd = random.Random(rng_seed)
+    seeds = [seedlib.random_seed(rnd.random) for _ in range(n)]
+    save(sheet([render(full(s), 2) for s in seeds], 3), "gallery.png")
+
+
+def cmd_growth(rng_seed=None):
+    rnd = random.Random(rng_seed)
+    sd = seedlib.random_seed(rnd.random)
+    print("seed", sd)
+    steps = [(0.05, 0, 0), (0.2, 0, 0), (0.4, 0, 0), (0.7, 0, 0), (1.0, 0, 0.3),
+             (1.0, 0, 1.0), (1.0, 0.6, 0.0), (1.0, 1.0, 0.0)]
+    save(sheet([render(full(sd, sz, dr, bl, dead=(dr >= 1)), 2) for sz, dr, bl in steps], 2),
+         "growth.png")
+
+
+def cmd_life(rng_seed=None):
+    rnd = random.Random(rng_seed)
+    sd = seedlib.random_seed(rnd.random)
+    st = sim.plant(sim.new_state(), sd, 0)
+    now, frames = 0, []
+    day = 0
+    while st["phase"] == sim.PHASE_GROWING and day < 12:
+        # a reasonable keeper: waters when the tank drops under 35%
+        for _ in range(24):
+            now += 3600
+            sim.tick(st, now)
+            if st["phase"] != sim.PHASE_GROWING:
+                break
+            if st["water"] < 0.35:
+                sim.water(st, now)
+        day += 1
+        frames.append(render(scene.growing(st) if st["phase"] == sim.PHASE_GROWING else scene.dead(st), 1))
+    print("lived %.1f days of ~%.1f, cause=%s" % (st["age_h"] / 24, sim.lifespan_h(sd) / 24, st["cause"]))
+    save(sheet(frames, 3, zoom=1), "life.png")
+
+
+def cmd_screens():
+    sd = seedlib.random_seed(random.Random(7).random)
+    st = sim.plant(sim.new_state(), sd, 0)
+    sim.tick(st, 4 * 24 * 3600)
+    dead = dict(st)
+    dead["phase"] = sim.PHASE_DEAD
+    dead["cause"] = "age"
+    frames = [scene.welcome(), scene.seed_planted(sd), scene.growing(st), scene.info(st), scene.dead(dead)]
+    save(sheet([render(o, 2) for o in frames], 2), "screens.png")
+
+
+if __name__ == "__main__":
+    cmd, args = (sys.argv[1] if len(sys.argv) > 1 else "gallery"), sys.argv[2:]
+    n = int(args[0]) if args else None
+    {"gallery": lambda: cmd_gallery(n or 12, 1), "growth": lambda: cmd_growth(n),
+     "life": lambda: cmd_life(n), "screens": cmd_screens}[cmd]()
