@@ -12,10 +12,13 @@ its offspring or start from a random seed.
 | `plant.py` | `build(seed, size, droop, bloom, dead)` -> draw ops. Deterministic: own integer PRNG seeded from the seed, so a plant at 40% is the same plant as at 100%. |
 | `sim.py`   | Growth, water and death over a JSON-friendly state dict. Simulated in 15 min steps, so the badge catches up exactly after sleeping. Thirst stunts growth; staying dry or over-watering shortens life. |
 | `scene.py` | Each screen (welcome, planted, growing, info, dead) as draw ops. |
+| `config.py` | Settings: UTC offset for the on-screen clock. |
 | `clock.py` | Seconds from the battery-backed RTC; best-effort NTP sync. |
 | `__init__.py` | The badge app: load state, catch up, draw, handle buttons, sleep. |
 
 Everything except `clock.now()` and `__init__.py` is plain Python and runs on a desktop.
+
+The badge wakes every minute to redraw, so the top-right corner doubles as a clock (set `UTC_OFFSET_MIN` in `config.py`).
 
 Buttons: **A** water (after a death: plant the offspring), **B** info / back, **C** (after a death: plant a random seed).
 

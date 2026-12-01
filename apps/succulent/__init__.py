@@ -1,9 +1,10 @@
-"""Succulent: a slow-growing virtual plant for the Badger 2350.
+"""Succulent: a slow-growing virtual plant (and clock) for the Badger 2350.
 
-The badge sleeps almost all the time. Waking restarts this script from the top,
-so everything the plant is lives in the saved state (see sim.py) and on every
-start we load it, catch the simulation up to the RTC, draw one frame, and go
-back to sleep. If a button woke us, we stay up for a while to take input.
+The badge sleeps between minutes. Waking restarts this script from the top, so
+everything the plant is lives in the saved state (see sim.py): on every start we
+load it, catch the simulation up to the RTC, draw one frame and sleep until the
+next minute. A button wake (or a launch from the menu) also stays up for a few
+seconds to take input.
 
 Buttons:  A water (or "plant child" after a death)   B info / back
           C "random seed" after a death
@@ -15,6 +16,7 @@ import time
 sys.path.insert(0, "/system/apps/succulent")
 
 import clock
+import config
 import scene
 import seed as seedlib
 import sim
@@ -25,11 +27,11 @@ STATE_NAME = "succulent"
 # for debugging on the device.
 TIME_SCALE = 1
 
-# Seconds between timed wake-ups to redraw while idle, or None to sleep until a
-# button is pressed. UNVERIFIED on hardware: the docs say a wake restarts the
-# firmware and, on the default firmware, returns to the app menu, which would
-# replace the plant on screen with the menu. Until that is checked, None.
-IDLE_REDRAW_S = None
+# Wake up every minute to redraw (the clock changes, and so does the plant).
+# The Badgeware docs show exactly this for a Badger clock, but it is UNVERIFIED
+# here: if a timed wake drops back to the app menu instead of restarting this
+# app, set it to False (sleeps until a button is pressed; clock then goes stale).
+WAKE_EVERY_MINUTE = True
 AWAKE_AFTER_INPUT_S = 20
 
 SHADES = None
@@ -90,48 +92,76 @@ def load():
     return state
 
 
+def local_hm():
+    return clock.local_hm(clock.now(), config.UTC_OFFSET_MIN)
+
+
 def frame_for(state, mode):
+    hm = local_hm()
     if state["phase"] == sim.PHASE_NEW:
-        return scene.welcome()
+        return scene.welcome(hm)
     if state["phase"] == sim.PHASE_DEAD:
-        return scene.dead(state)
+        return scene.dead(state, hm)
     if mode == "planted":
-        return scene.seed_planted(state["seed"])
+        return scene.seed_planted(state["seed"], hm)
     if mode == "info":
-        return scene.info(state)
-    return scene.growing(state)
+        return scene.info(state, hm)
+    return scene.growing(state, hm)
 
 
-def handle_buttons(state, mode):
-    """Returns (new_mode, changed). Mutates state."""
+def handle_buttons(state, mode, down):
+    """`down(button)` says whether a button was just pressed.
+    Returns (new_mode, changed). Mutates state."""
     t = now()
     phase = state["phase"]
     if phase == sim.PHASE_NEW:
-        if badge.pressed(BUTTON_A) or badge.pressed(BUTTON_B) or badge.pressed(BUTTON_C):
+        if down(BUTTON_A) or down(BUTTON_B) or down(BUTTON_C):
             if not clock.looks_set():
                 clock.sync_ntp()
                 t = now()
             sim.plant(state, seedlib.random_seed(), t)
             return "planted", True
     elif phase == sim.PHASE_DEAD:
-        if badge.pressed(BUTTON_A):
+        if down(BUTTON_A):
             sim.plant_next(state, t, offspring=True)
             return "planted", True
-        if badge.pressed(BUTTON_C):
+        if down(BUTTON_C):
             sim.plant_next(state, t, offspring=False)
             return "planted", True
     else:
-        if badge.pressed(BUTTON_A):
+        if down(BUTTON_A):
             sim.water(state, t)
             return "growing", True
-        if badge.pressed(BUTTON_B):
+        if down(BUTTON_B):
             return ("growing" if mode == "info" else "info"), True
     return mode, False
+
+
+def timed_wake():
+    """True if the RTC or sleep timer woke us, i.e. nobody is at the buttons."""
+    try:
+        import powman
+        return badge.wake_reason() in (powman.WAKE_RTC, powman.WAKE_ALARM)
+    except Exception:
+        return False
+
+
+def set_refresh(full):
+    """Fast refreshes every minute ghost a little; do a full one now and then."""
+    try:
+        badge.mode(FULL_UPDATE if full else FAST_UPDATE)
+    except Exception:
+        pass
+
+
+def sleep_to_next_minute():
+    badge.sleep(max(1, 60 - rtc.datetime()[5]))
 
 
 def main():
     state = load()
     mode = "growing"
+    quiet = timed_wake()
     if state["phase"] == sim.PHASE_GROWING:
         if not clock.looks_set():
             clock.sync_ntp()
@@ -140,23 +170,30 @@ def main():
     # We don't use run(): it pushes a frame to the screen every loop, and an
     # e-ink refresh is slow and flashes. Poll the buttons ourselves and draw
     # only when something changed.
+    set_refresh(full=not quiet or local_hm()[1] == 0)
     draw(frame_for(state, mode))
-    deadline = time.ticks_add(time.ticks_ms(), AWAKE_AFTER_INPUT_S * 1000)
-    while time.ticks_diff(deadline, time.ticks_ms()) > 0:
-        badge.poll()
-        if state["phase"] == sim.PHASE_GROWING:
-            sim.tick(state, now())
-        new_mode, pressed = handle_buttons(state, mode)
-        if pressed:
-            mode = new_mode
-            save(state)
-            draw(frame_for(state, mode))
-            deadline = time.ticks_add(time.ticks_ms(), AWAKE_AFTER_INPUT_S * 1000)
-        time.sleep_ms(50)
+    set_refresh(full=False)
+
+    if not quiet:
+        # The press that woke us is still down: count it, once.
+        down = lambda b: badge.pressed(b) or badge.pressed_to_wake(b)
+        deadline = time.ticks_add(time.ticks_ms(), AWAKE_AFTER_INPUT_S * 1000)
+        while time.ticks_diff(deadline, time.ticks_ms()) > 0:
+            badge.poll()
+            if state["phase"] == sim.PHASE_GROWING:
+                sim.tick(state, now())
+            new_mode, pressed = handle_buttons(state, mode, down)
+            down = badge.pressed
+            if pressed:
+                mode = new_mode
+                save(state)
+                draw(frame_for(state, mode))
+                deadline = time.ticks_add(time.ticks_ms(), AWAKE_AFTER_INPUT_S * 1000)
+            time.sleep_ms(50)
 
     save(state)
-    if state["phase"] == sim.PHASE_GROWING and IDLE_REDRAW_S:
-        badge.sleep(max(60, IDLE_REDRAW_S // TIME_SCALE))
+    if WAKE_EVERY_MINUTE:
+        sleep_to_next_minute()
     else:
         badge.sleep()    # until a button is pressed; the e-ink keeps the last frame
 

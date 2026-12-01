@@ -33,6 +33,13 @@ def _soil():
     return ops
 
 
+def _clock(hm):
+    """Small clock, top right. `hm` is local (hour, minute), or None to omit."""
+    if hm is None:
+        return []
+    return [_text("%02d:%02d" % hm, W - 8, 6, 2, BLACK, "r")]
+
+
 def _hints(a="", b="", c="", shade=WHITE):
     """Button labels, set in the soil above where the A/B/C buttons are."""
     y = H - 11
@@ -52,21 +59,21 @@ def _seed_shape(seed):
     return pts
 
 
-def welcome():
+def welcome(hm=None):
     return (_soil()
             + [_text("Press a button", W // 2, 62, 2, BLACK, "c"),
                _text("to plant your seed", W // 2, 86, 1, BLACK, "c")]
-            + _hints("", "plant", ""))
+            + _hints("", "plant", "") + _clock(hm))
 
 
-def seed_planted(seed):
+def seed_planted(seed, hm=None):
     mound = [(BASE_X - 14, GROUND_Y + 1), (BASE_X - 8, GROUND_Y - 3), (BASE_X, GROUND_Y - 5),
              (BASE_X + 8, GROUND_Y - 3), (BASE_X + 14, GROUND_Y + 1)]
     return (_soil()
             + [("poly", mound, DARK, BLACK), ("poly", _seed_shape(seed), LIGHT, BLACK),
                _text("Seed planted", W // 2, 40, 2, BLACK, "c"),
                _text("Water it with A", W // 2, 66, 1, BLACK, "c")]
-            + _hints("water", "info", ""))
+            + _hints("water", "info", "") + _clock(hm))
 
 
 def _water_bar(level, x=8, y=8, w=44, h=7):
@@ -77,19 +84,19 @@ def _water_bar(level, x=8, y=8, w=44, h=7):
     return ops
 
 
-def growing(state):
+def growing(state, hm=None):
     v = sim.view(state)
     ops = build(state["seed"], v["size"], v["droop"], v["bloom"], False) + _soil()
     ops += _water_bar(v["water"])
     ops.append(_text("water", 8, 18, 1, BLACK, "l"))
     day = int(state["age_h"] // 24) + 1
-    ops.append(_text("Day %d" % day, W - 8, 8, 1, BLACK, "r"))
+    ops.append(_text("Day %d" % day, W - 8, 26, 1, BLACK, "r"))
     if v["droop"] > 0.3 and v["water"] < 0.2:
-        ops.append(_text("thirsty!", W - 8, 20, 1, BLACK, "r"))
-    return ops + _hints("water", "info", "")
+        ops.append(_text("thirsty!", W - 8, 38, 1, BLACK, "r"))
+    return ops + _hints("water", "info", "") + _clock(hm)
 
 
-def info(state):
+def info(state, hm=None):
     v = sim.view(state)
     sd = state["seed"]
     life_d = sim.lifespan_h(sd) / 24.0
@@ -105,7 +112,7 @@ def info(state):
     ops = _soil() + [_text("Your succulent", 10, 10, 2, BLACK, "l")]
     for i, ln in enumerate(lines):
         ops.append(_text(ln, 10, 44 + i * 14, 1, BLACK, "l"))
-    return ops + _hints("water", "back", "")
+    return ops + _hints("water", "back", "") + _clock(hm)
 
 
 _CAUSE = {
@@ -115,8 +122,8 @@ _CAUSE = {
 }
 
 
-def dead(state):
+def dead(state, hm=None):
     ops = build(state["seed"], sim.view(state)["size"], 1.0, 0.0, True) + _soil()
-    ops += [_text("Gone to seed", W // 2, 8, 2, BLACK, "c"),
-            _text(_CAUSE.get(state.get("cause"), ""), W // 2, 32, 1, BLACK, "c")]
-    return ops + _hints("plant child", "", "random seed")
+    ops += [_text("Gone to seed", 8, 6, 2, BLACK, "l"),
+            _text(_CAUSE.get(state.get("cause"), ""), 8, 28, 1, BLACK, "l")]
+    return ops + _hints("plant child", "", "random seed") + _clock(hm)

@@ -27,6 +27,12 @@ def now():
     return to_seconds(rtc.datetime())
 
 
+def local_hm(utc_seconds, offset_min):
+    """(hour, minute) of day at a fixed UTC offset."""
+    t = utc_seconds + offset_min * 60
+    return (t // 3600) % 24, (t // 60) % 60
+
+
 def looks_set():
     """An RTC that was never set reads as a year long before this was written."""
     return rtc.datetime()[0] >= 2025

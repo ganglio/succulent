@@ -90,7 +90,7 @@ def cmd_life(rng_seed=None):
     rnd = random.Random(rng_seed)
     sd = seedlib.random_seed(rnd.random)
     st = sim.plant(sim.new_state(), sd, 0)
-    now, frames = 0, []
+    now, frames = 0, [render(scene.seed_planted(sd, (14, 32)), 1)]
     day = 0
     while st["phase"] == sim.PHASE_GROWING and day < 12:
         # a reasonable keeper: waters when the tank drops under 35%
@@ -102,19 +102,21 @@ def cmd_life(rng_seed=None):
             if st["water"] < 0.35:
                 sim.water(st, now)
         day += 1
-        frames.append(render(scene.growing(st) if st["phase"] == sim.PHASE_GROWING else scene.dead(st), 1))
+        frames.append(render(scene.growing(st, (14, 32)) if st["phase"] == sim.PHASE_GROWING else scene.dead(st, (14, 32)), 1))
     print("lived %.1f days of ~%.1f, cause=%s" % (st["age_h"] / 24, sim.lifespan_h(sd) / 24, st["cause"]))
-    save(sheet(frames, 3, zoom=1), "life.png")
+    save(sheet(frames, 3, zoom=1), "life%s.png" % ("" if rng_seed is None else "_%d" % rng_seed))
 
 
 def cmd_screens():
     sd = seedlib.random_seed(random.Random(7).random)
     st = sim.plant(sim.new_state(), sd, 0)
     sim.tick(st, 4 * 24 * 3600)
+    sim.water(st, 4 * 24 * 3600)
     dead = dict(st)
     dead["phase"] = sim.PHASE_DEAD
     dead["cause"] = "age"
-    frames = [scene.welcome(), scene.seed_planted(sd), scene.growing(st), scene.info(st), scene.dead(dead)]
+    hm = (14, 32)
+    frames = [scene.welcome(hm), scene.seed_planted(sd, hm), scene.growing(st, hm), scene.info(st, hm), scene.dead(dead, hm)]
     save(sheet([render(o, 2) for o in frames], 2), "screens.png")
 
 

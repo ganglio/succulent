@@ -119,14 +119,23 @@ class ClockTests(unittest.TestCase):
         self.assertEqual(clock.to_seconds((2026, 12, 2, 0, 0, 0)) - clock.to_seconds((2026, 12, 1, 0, 0, 0)), 86400)
 
 
+    def test_local_hm(self):
+        t = clock.to_seconds((2026, 12, 1, 23, 59, 30))
+        self.assertEqual(clock.local_hm(t, 0), (23, 59))
+        self.assertEqual(clock.local_hm(t, 60), (0, 59))
+        self.assertEqual(clock.local_hm(t, -300), (18, 59))
+
+
 class SceneTests(unittest.TestCase):
     def test_all_screens_build(self):
         sd = a_seed()
         st = grown(sd, 40)
-        scene.welcome()
-        scene.seed_planted(sd)
-        scene.growing(st)
-        scene.info(st)
+        for hm in (None, (9, 5)):
+            scene.welcome(hm)
+            scene.seed_planted(sd, hm)
+            scene.growing(st, hm)
+            scene.info(st, hm)
+            scene.dead(grown(sd, 14 * 24), hm)
         dead = grown(sd, 14 * 24)
         scene.dead(dead)
 
