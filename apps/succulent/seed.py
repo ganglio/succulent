@@ -26,6 +26,7 @@ GENES = (
     "thirst",        # how fast it uses water
     "tolerance",     # how well it survives drought / over-watering
     "lifespan",      # shorter .. longer lived (around a week on average)
+    "fade_start",    # when it starts to bleach: 75% .. 90% of its life
 )
 
 N_GENES = len(GENES)

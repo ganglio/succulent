@@ -86,12 +86,12 @@ def _water_bar(level, x=8, y=8, w=44, h=7):
 
 def growing(state, hm=None):
     v = sim.view(state)
-    ops = build(state["seed"], v["size"], v["droop"], v["bloom"], False) + _soil()
+    ops = build(state["seed"], v["size"], v["droop"], v["bloom"], v["fade"]) + _soil()
     ops += _water_bar(v["water"])
     ops.append(_text("water", 8, 18, 1, BLACK, "l"))
     day = int(state["age_h"] // 24) + 1
     ops.append(_text("Day %d" % day, W - 8, 26, 1, BLACK, "r"))
-    if v["droop"] > 0.3 and v["water"] < 0.2:
+    if v["water"] < 0.2:
         ops.append(_text("thirsty!", W - 8, 38, 1, BLACK, "r"))
     return ops + _hints("water", "info", "") + _clock(hm)
 
@@ -123,7 +123,7 @@ _CAUSE = {
 
 
 def dead(state, hm=None):
-    ops = build(state["seed"], sim.view(state)["size"], 1.0, 0.0, True) + _soil()
+    ops = build(state["seed"], sim.view(state)["size"], 0.0, 0.0, 1.0) + _soil()
     ops += [_text("Gone to seed", 8, 6, 2, BLACK, "l"),
             _text(_CAUSE.get(state.get("cause"), ""), 8, 28, 1, BLACK, "l")]
     return ops + _hints("plant child", "", "random seed") + _clock(hm)

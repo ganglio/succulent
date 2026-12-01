@@ -3,6 +3,7 @@
     python tools/preview.py gallery [N]        N random seeds at full size
     python tools/preview.py growth [SEED_NO]   one seed at several ages
     python tools/preview.py life [SEED_NO]     one simulated life, one frame a day
+    python tools/preview.py frames [SEED_NO]   one life every 15 min: PNG per frame, GIF, contact sheets
     python tools/preview.py screens            every UI screen
 
 SEED_NO makes the random seed reproducible. PNGs go to ./out/.
@@ -66,8 +67,8 @@ def save(img, name):
     print(path)
 
 
-def full(sd, size=1.0, droop=0.0, bloom=1.0, dead=False):
-    return plant.build(sd, size, droop, bloom, dead) + scene._soil()
+def full(sd, size=1.0, droop=0.0, bloom=1.0, fade=0.0):
+    return plant.build(sd, size, droop, bloom, fade) + scene._soil()
 
 
 def cmd_gallery(n=12, rng_seed=None):
@@ -80,10 +81,11 @@ def cmd_growth(rng_seed=None):
     rnd = random.Random(rng_seed)
     sd = seedlib.random_seed(rnd.random)
     print("seed", sd)
-    steps = [(0.05, 0, 0), (0.2, 0, 0), (0.4, 0, 0), (0.7, 0, 0), (1.0, 0, 0.3),
-             (1.0, 0, 1.0), (1.0, 0.6, 0.0), (1.0, 1.0, 0.0)]
-    save(sheet([render(full(sd, sz, dr, bl, dead=(dr >= 1)), 2) for sz, dr, bl in steps], 2),
-         "growth.png")
+    # (size, droop, bloom, fade)
+    steps = [(0.05, 0, 0, 0), (0.2, 0, 0, 0), (0.4, 0, 0, 0), (0.7, 0, 0, 0), (1.0, 0, 0.3, 0),
+             (1.0, 0, 1.0, 0), (1.0, 0.8, 0.0, 0), (1.0, 0, 0, 0.25), (1.0, 0, 0, 0.5),
+             (1.0, 0, 0, 0.75), (1.0, 0, 0, 0.9), (1.0, 0, 0, 1.0)]
+    save(sheet([render(full(sd, *st), 2) for st in steps], 3), "growth.png")
 
 
 def cmd_life(rng_seed=None):
@@ -107,6 +109,42 @@ def cmd_life(rng_seed=None):
     save(sheet(frames, 3, zoom=1), "life%s.png" % ("" if rng_seed is None else "_%d" % rng_seed))
 
 
+def cmd_frames(rng_seed=None, step_min=15, start=(9, 0)):
+    """A whole life at `step_min` intervals, with a keeper who waters under 35%."""
+    import shutil
+    rnd = random.Random(rng_seed)
+    sd = seedlib.random_seed(rnd.random)
+    tag = "seed%s" % ("" if rng_seed is None else rng_seed)
+    folder = os.path.join(OUT, "frames_" + tag)
+    shutil.rmtree(folder, ignore_errors=True)
+    os.makedirs(folder)
+
+    st = sim.plant(sim.new_state(), sd, 0)
+    frames = [scene.seed_planted(sd, start)]
+    t = 0
+    while st["phase"] == sim.PHASE_GROWING:
+        t += step_min * 60
+        sim.tick(st, t)
+        hm = ((start[0] * 60 + start[1] + t // 60) // 60 % 24, (start[1] + t // 60) % 60)
+        if st["phase"] == sim.PHASE_GROWING and st["water"] < 0.35:
+            sim.water(st, t)
+        frames.append(scene.growing(st, hm) if st["phase"] == sim.PHASE_GROWING else scene.dead(st, hm))
+    for _ in range(4):                       # linger on the death screen
+        frames.append(frames[-1])
+    print("lived %.1f days (%d frames) of ~%.1f, cause=%s" % (st["age_h"] / 24, len(frames), sim.lifespan_h(sd) / 24, st["cause"]))
+
+    imgs = [render(ops, 2) for ops in frames]
+    for i, im in enumerate(imgs):
+        im.save(os.path.join(folder, "frame_%04d.png" % i))
+    imgs[0].save(os.path.join(OUT, "life_%s.gif" % tag), save_all=True, append_images=imgs[1:], duration=70, loop=0)
+    per_hour = 60 // step_min
+    hourly = [render(ops, 1) for ops in frames[::per_hour]]
+    page = 48
+    for n in range(0, len(hourly), page):
+        save(sheet(hourly[n:n + page], 6, zoom=1), "sheet_%s_%d.png" % (tag, n // page + 1))
+    print(folder, "-", len(imgs), "PNG frames")
+
+
 def cmd_screens():
     sd = seedlib.random_seed(random.Random(7).random)
     st = sim.plant(sim.new_state(), sd, 0)
@@ -124,4 +162,4 @@ if __name__ == "__main__":
     cmd, args = (sys.argv[1] if len(sys.argv) > 1 else "gallery"), sys.argv[2:]
     n = int(args[0]) if args else None
     {"gallery": lambda: cmd_gallery(n or 12, 1), "growth": lambda: cmd_growth(n),
-     "life": lambda: cmd_life(n), "screens": cmd_screens}[cmd]()
+     "life": lambda: cmd_life(n), "frames": lambda: cmd_frames(n if args else 33), "screens": cmd_screens}[cmd]()

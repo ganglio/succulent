@@ -1,6 +1,6 @@
 """Deterministic plant generator.
 
-build(seed, size, droop, bloom, dead) -> list of draw ops.
+build(seed, size, droop, bloom, fade) -> list of draw ops.
 
 The same inputs always give the same plant: all variation comes from the seed,
 through a small integer PRNG of our own (so CPython and MicroPython agree
@@ -26,6 +26,10 @@ MAX_H = 118             # tallest a plant may get, px above the soil
 MAX_HALF_W = 120        # widest half-extent a plant may get, px
 
 _DEG = math.pi / 180.0
+
+
+def _clamp01(x):
+    return 0.0 if x < 0.0 else 1.0 if x > 1.0 else x
 
 
 class Rng:
@@ -83,7 +87,10 @@ def _ring(cx, cy, r, n=6):
             for i in range(n)]
 
 
-def build(seed, size, droop=0.0, bloom=0.0, dead=False):
+def build(seed, size, droop=0.0, bloom=0.0, fade=0.0):
+    """droop: 0..1 water wilt, every leaf sags. bloom: 0..1 flowering progress.
+    fade: 0..1 dying. Leaves sag and bleach to white from the outside in, so
+    that at fade == 1 every piece is white (the moment the plant dies)."""
     g = lambda name: gene(seed, name)
     rng = Rng(seed)
 
@@ -221,7 +228,7 @@ def build(seed, size, droop=0.0, bloom=0.0, dead=False):
 
     # ---- 3. emit what has grown so far ----
     ops = []
-    stem_fill = 1
+    stem_fill = 1 if fade < 0.5 else 2
     for it in items:
         kind = it[0]
         if kind == "stem":
@@ -231,22 +238,44 @@ def build(seed, size, droop=0.0, bloom=0.0, dead=False):
             for a, b in zip(pts, pts[1:]):
                 (x1, y1), (x2, y2) = T(*a), T(*b)
                 ops.append(("line", x1, y1, x2, y2, w, stem_fill))
+    # how far each leaf is from the middle of the plant: far ones go first
+    cents = []
     for it in items:
-        if it[0] != "leaf" or it[1] > vis:
+        if it[0] == "leaf":
+            pl = it[2]
+            cents.append((sum(p[0] for p in pl) / len(pl), sum(p[1] for p in pl) / len(pl)))
+    mx = sum(c[0] for c in cents) / len(cents)
+    my = sum(c[1] for c in cents) / len(cents)
+    dists = [math.hypot(c[0] - mx, c[1] - my) for c in cents]
+    # rank by distance (not raw distance) so leaves go white at an even pace
+    by_far = sorted(range(len(dists)), key=lambda i: -dists[i])
+    rank = [0] * len(dists)
+    for r, i in enumerate(by_far):
+        rank[i] = r / max(1, len(dists) - 1)
+    n_leaf = 0
+    for it in items:
+        if it[0] != "leaf":
+            continue
+        order = rank[n_leaf]
+        n_leaf += 1
+        if it[1] > vis:
             continue
         _, th, poly, fill, sp, ang = it[:6]
-        if droop > 0.0:
-            # leaves sag outward and down as the plant dries out or ages
+        # p: this leaf's dying progress, 0 (healthy) .. 1 (white and limp).
+        # Order 0 = outermost; every leaf has p == 1 by the time fade == 1.
+        p = _clamp01((fade - order * 0.8) / 0.2) if fade > 0.0 else 0.0
+        sag = max(droop, p)
+        if sag > 0.0:
             sign = 1 if ang >= 0 else -1
-            shift = (ang * 0.6 + sign * 20 * _DEG) * droop
+            shift = (ang * 0.6 + sign * 20 * _DEG) * sag
             poly, sp = _rotate_leaf(poly, sp, shift)
-        if dead or droop > 0.55:
-            fill = 3
-        ops.append(("poly", [T(*p) for p in poly], fill, 0))
+        if p > 0.0:
+            fill = min(3, fill + 1 + (1 if p > 0.5 else 0))
+        ops.append(("poly", [T(*q) for q in poly], fill, 0))
         for x1, y1, x2, y2 in sp:
             (a, b), (c, d) = T(x1, y1), T(x2, y2)
             ops.append(("line", a, b, c, d, 1, 0))
-    if bloom > 0.0 and droop < 0.5 and not dead:
+    if bloom > 0.0 and droop < 0.5 and fade < 0.25:
         for it in items:
             if it[0] != "flower" or it[1] > bloom:
                 continue

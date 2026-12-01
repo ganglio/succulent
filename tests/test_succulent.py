@@ -24,6 +24,16 @@ def grown(seed, hours, now0=0):
     return st
 
 
+def tended(seed, hours):
+    """Grown for `hours` by a keeper who waters before the plant ever dries out."""
+    st = sim.plant(sim.new_state(), seed, 0)
+    for h in range(1, int(hours) + 1):
+        sim.tick(st, h * H)
+        if st["water"] < 0.35:
+            sim.water(st, h * H)
+    return st
+
+
 class SeedTests(unittest.TestCase):
     def test_random_seed_is_valid(self):
         for n in range(20):
@@ -58,6 +68,21 @@ class PlantTests(unittest.TestCase):
                 pts = op[1] if op[0] == "poly" else [(op[1], op[2]), (op[3], op[4])]
                 for x, y in pts:
                     self.assertTrue(-5 <= x <= plant.W + 5 and 0 <= y, (n, op[0], x, y))
+
+
+    def _leaf_fills(self, sd, fade):
+        return [op[2] for op in plant.build(sd, 1.0, 0.0, 0.0, fade) if op[0] == "poly"]
+
+    def test_fade_bleaches_everything_by_the_end_and_never_before_it_starts(self):
+        sd = a_seed()
+        self.assertTrue(all(f in (1, 2) for f in self._leaf_fills(sd, 0.0)))
+        self.assertTrue(all(f == 3 for f in self._leaf_fills(sd, 1.0)))
+
+    def test_fade_is_gradual(self):
+        sd = a_seed()
+        white = [sum(1 for f in self._leaf_fills(sd, x / 10) if f == 3) for x in range(0, 11)]
+        self.assertEqual(white, sorted(white))
+        self.assertTrue(0 < white[5] < white[10], white)
 
 
 class SimTests(unittest.TestCase):
@@ -95,6 +120,24 @@ class SimTests(unittest.TestCase):
         sim.plant_next(st, 99, offspring=True)
         self.assertEqual(st["phase"], sim.PHASE_GROWING)
         self.assertEqual(st["generation"], 2)
+
+    def test_plant_is_fully_faded_when_it_dies(self):
+        st = grown(a_seed(), 14 * 24)
+        self.assertEqual(sim.view(st)["fade"], 1.0)
+
+    def test_fade_start_comes_from_the_seed_between_75_and_90_percent(self):
+        starts = [sim.fade_start(a_seed(n)) for n in range(200)]
+        self.assertTrue(all(0.75 <= f <= 0.90 for f in starts))
+        self.assertGreater(max(starts) - min(starts), 0.1)       # it really varies
+
+    def test_plant_starts_fading_at_its_seeds_fade_start(self):
+        sd = a_seed()
+        life_h = sim.lifespan_h(sd)
+        before = tended(sd, life_h * (sim.fade_start(sd) - 0.02))
+        after = tended(sd, life_h * (sim.fade_start(sd) + 0.02))
+        self.assertEqual(before["phase"], sim.PHASE_GROWING)
+        self.assertEqual(sim.view(before)["fade"], 0.0)
+        self.assertGreater(sim.view(after)["fade"], 0.0)
 
     def test_catch_up_is_same_as_ticking(self):
         sd = a_seed()

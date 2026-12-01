@@ -46,6 +46,11 @@ def lifespan_h(seed):
     return BASE_LIFE_H * (0.75 + 0.5 * gene(seed, "lifespan"))      # ~126..210 h
 
 
+def fade_start(seed):
+    """Fraction of its life at which the plant starts to bleach: 0.75 .. 0.90."""
+    return 0.75 + 0.15 * gene(seed, "fade_start")
+
+
 def drain_per_h(seed):
     """Water used per hour: a full tank lasts ~1.2 (thirsty) to ~3.5 days."""
     days = 1.2 + (1.0 - gene(seed, "thirst")) * 2.3
@@ -150,20 +155,22 @@ def _clamp01(x):
 
 
 def view(state):
-    """Inputs for plant.build(): size, droop, bloom, dead (+ status numbers)."""
+    """Inputs for plant.build(): size, droop, bloom, fade (+ status numbers)."""
     sd = state["seed"]
     life = lifespan_h(sd)
     x = _clamp01(state["bio_h"] / (FULL_SIZE_AT * life))
     size = x * x * (3 - 2 * x)
     spent = (state["age_h"] + state["dry_h"] * _drought_cost(sd) + state["drown_h"]) / life
     droop_water = _clamp01((0.2 - state["water"]) / 0.2)
-    droop_age = _clamp01((spent - 0.88) / 0.12)
     dead = state["phase"] == PHASE_DEAD
-    bloom = _clamp01((spent - 0.5) / 0.3) if size > 0.85 else 0.0
+    # the last stretch of life is spent bleaching, outside in; all white = dead
+    fade = 1.0 if dead else _clamp01((spent - fade_start(sd)) / (1.0 - fade_start(sd)))
+    bloom = _clamp01((spent - 0.45) / 0.25) if size > 0.85 else 0.0
     return {
         "size": size,
-        "droop": 1.0 if dead else max(droop_water, droop_age),
+        "droop": 0.0 if dead else droop_water,
         "bloom": 0.0 if dead else bloom,
+        "fade": fade,
         "dead": dead,
         "water": state["water"],
         "life_left_h": max(0.0, life - state["age_h"]),

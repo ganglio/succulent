@@ -8,7 +8,7 @@ its offspring or start from a random seed.
 
 | File (`apps/succulent/`) | Role |
 |---|---|
-| `seed.py`  | A seed is 16 genes (ints 0-255): branching, height, leaves, spikes, flowers, thirst, tolerance, lifespan... `mutate()` makes the offspring seed. |
+| `seed.py`  | A seed is 17 genes (ints 0-255): branching, height, leaves, spikes, flowers, thirst, tolerance, lifespan, when it starts to fade... `mutate()` makes the offspring seed. |
 | `plant.py` | `build(seed, size, droop, bloom, dead)` -> draw ops. Deterministic: own integer PRNG seeded from the seed, so a plant at 40% is the same plant as at 100%. |
 | `sim.py`   | Growth, water and death over a JSON-friendly state dict. Simulated in 15 min steps, so the badge catches up exactly after sleeping. Thirst stunts growth; staying dry or over-watering shortens life. |
 | `scene.py` | Each screen (welcome, planted, growing, info, dead) as draw ops. |
