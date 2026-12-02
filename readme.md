@@ -43,6 +43,60 @@ and it survives power-off and app updates. It is made to survive them:
   had to be repaired, on a re-base, or when the plant dies. Quiet minute wake-ups don't
   save: the next start recomputes the catch-up from the last save and gets the same plant.
 
+## Anatomy of a plant
+
+How `plant.build()` lays a plant out from its seed. Everything is generated at full size
+and then scaled and revealed as the plant grows (see the life cycle below).
+
+```mermaid
+flowchart TD
+    seed(["Seed<br/>17 genes + salt"]) --> plant["Plant"]
+
+    plant --> stems["1-4 main stems<br/>genes: branching, height, lean"]
+    plant --> flowers["0-6 flowers<br/>genes: flowers, flower_size, petals, flower_shade"]
+
+    stems --> stem["Each stem<br/>5 gently curved segments"]
+    stem --> sideleaves["Leaves along the stem<br/>alternating sides, shorter towards the tip<br/>gene: leaves"]
+    stem --> sub["0-2 sub-branches<br/>main stems only, when branching is above 0.35"]
+    stem --> rosette["Rosette on the tip<br/>gene: leaves"]
+    sub -->|"same structure, shorter,<br/>no further branching"| stem
+
+    rosette --> ring1["Outer ring<br/>45% of the leaves, spread wide"]
+    rosette --> ring2["Middle ring<br/>35%, more upright"]
+    rosette --> ring3["Inner ring<br/>the rest, nearly vertical"]
+
+    sideleaves --> leaf
+    ring1 --> leaf
+    ring2 --> leaf
+    ring3 --> leaf
+    leaf["Leaf<br/>a polygon: width profile set by leaf_shape,<br/>size by leaf_len and leaf_width, grey by leaf_shade<br/>plus 0-4 spikes per side (gene: spikes)"]
+
+    rosette -.->|"flowers sit on branch tips<br/>on a stalk longer than the leaves"| flowers
+    flowers --> flower["Flower<br/>a star of 5-8 petals<br/>with a dark centre"]
+```
+
+Genes that don't change how a plant looks but how it lives: `thirst` (how fast it uses
+water), `tolerance` (drought and over-watering), `lifespan` and `fade_start`.
+
+### From seed and time to pixels
+
+```mermaid
+flowchart LR
+    seed(["Seed"]) --> build
+    state["Saved state<br/>age, growth hours, water"] --> view["sim.view()"]
+    view -->|"size, droop, bloom, fade"| build["plant.build()"]
+    build -->|"draw ops: polygons and lines"| scene["scene.py<br/>adds soil, bar, text, clock"]
+    scene --> badge["Badge: vector shapes on the e-ink"]
+    scene --> preview["Desktop: Pillow PNG"]
+```
+
+| Input | Driven by | Effect on the drawing |
+|---|---|---|
+| `size` | growth hours (stall when thirsty) | scales the whole plant; leaves and stems appear as it passes their threshold |
+| `droop` | low water | every leaf sags outward and down |
+| `bloom` | share of life spent | flowers open one by one |
+| `fade` | share of life spent, after `fade_start` | leaves sag and bleach to white from the outside in, flowers drop; fully white at death |
+
 ## Life cycle
 
 Growth is driven by growth hours, which stall when the water is below 25%. The plant

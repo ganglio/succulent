@@ -4,6 +4,7 @@
     python tools/preview.py growth [SEED_NO]   one seed at several ages
     python tools/preview.py life [SEED_NO]     one simulated life, one frame a day
     python tools/preview.py frames [SEED_NO]   one life every 15 min: PNG per frame, GIF, contact sheets
+    python tools/preview.py variety            adult plants: random seeds, then one-gene sweeps
     python tools/preview.py screens            every UI screen
 
 SEED_NO makes the random seed reproducible. PNGs go to ./out/.
@@ -144,6 +145,44 @@ def cmd_frames(rng_seed=None, step_min=15, start=(9, 0)):
     print(folder, "-", len(imgs), "PNG frames")
 
 
+def labeled(img, text):
+    """`img` with a small caption in its top-left corner."""
+    img = img.convert("L")
+    d = ImageDraw.Draw(img)
+    f = ImageFont.load_default(size=11)
+    w = d.textlength(text, font=f)
+    d.rectangle([0, 0, w + 8, 15], fill=255, outline=0)
+    d.text((4, 1), text, fill=0, font=f)
+    return img
+
+
+SWEEPS = {
+    "structure": ("height", "branching", "lean", "leaves"),
+    "leaves": ("leaf_len", "leaf_width", "leaf_shape", "spikes"),
+    "flowers": ("flowers", "flower_size", "petals", "flower_shade", "leaf_shade"),
+}
+
+
+def cmd_variety(count=24, rng_seed=7):
+    """Adult plants (full size, flowering): random seeds, then one gene at a time."""
+    rnd = random.Random(rng_seed)
+    adults = [seedlib.random_seed(rnd.random) for _ in range(count)]
+    save(sheet([labeled(render(full(sd), 1), "#%d" % (i + 1)) for i, sd in enumerate(adults)], 4, zoom=1),
+         "variety_random.png")
+
+    # sweeps: everything average and a fixed layout, one gene from 0 to 255
+    base = {name: 128 for name in seedlib.GENES}
+    base.update(flowers=170, salt=123456789 & seedlib.SALT_MAX)
+    values = (0, 64, 128, 192, 255)
+    for sheet_name, genes in SWEEPS.items():
+        frames = []
+        for gene in genes:
+            for v in values:
+                sd = dict(base, **{gene: v})
+                frames.append(labeled(render(full(sd), 1), "%s = %d" % (gene, v)))
+        save(sheet(frames, len(values), zoom=1), "variety_sweep_%s.png" % sheet_name)
+
+
 def cmd_screens():
     sd = seedlib.random_seed(random.Random(7).random)
     st = sim.plant(sim.new_state(), sd, 0)
@@ -161,4 +200,5 @@ if __name__ == "__main__":
     cmd, args = (sys.argv[1] if len(sys.argv) > 1 else "gallery"), sys.argv[2:]
     n = int(args[0]) if args else None
     {"gallery": lambda: cmd_gallery(n or 12, 1), "growth": lambda: cmd_growth(n),
-     "life": lambda: cmd_life(n), "frames": lambda: cmd_frames(n if args else 33), "screens": cmd_screens}[cmd]()
+     "life": lambda: cmd_life(n), "frames": lambda: cmd_frames(n if args else 33), "variety": cmd_variety,
+     "screens": cmd_screens}[cmd]()
