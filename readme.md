@@ -9,7 +9,7 @@ its offspring or start from a random seed.
 | File (`apps/succulent/`) | Role |
 |---|---|
 | `seed.py`  | A seed is 17 genes (ints 0-255): branching, height, leaves, spikes, flowers, thirst, tolerance, lifespan, when it starts to fade... `mutate()` makes the offspring seed. |
-| `plant.py` | `build(seed, size, droop, bloom, dead)` -> draw ops. Deterministic: own integer PRNG seeded from the seed, so a plant at 40% is the same plant as at 100%. |
+| `plant.py` | `build(seed, size, droop, bloom, fade)` -> draw ops. Deterministic: own integer PRNG seeded from the seed, so a plant at 40% is the same plant as at 100%. |
 | `sim.py`   | Growth, water and death over a JSON-friendly state dict. Simulated in 15 min steps, so the badge catches up exactly after sleeping. Thirst stunts growth; staying dry or over-watering shortens life. |
 | `scene.py` | Each screen (welcome, planted, growing, info, dead) as draw ops. |
 | `config.py` | Settings: UTC offset for the on-screen clock. |
@@ -21,6 +21,35 @@ Everything except `clock.now()` and `__init__.py` is plain Python and runs on a 
 The badge wakes every minute to redraw, so the top-right corner doubles as a clock (set `UTC_OFFSET_MIN` in `config.py`).
 
 Buttons: **A** water (after a death: plant the offspring), **B** info / back, **C** (after a death: plant a random seed).
+
+## Life cycle
+
+Growth is driven by growth hours, which stall when the water is below 25%. The plant
+reaches full size at 65% of its lifespan (`FULL_SIZE_AT` in `sim.py`) and stays that
+size until it starts to fade, at 75-90% of its lifespan depending on the seed
+(`fade_start` gene). Leaves then sag and bleach to white from the outside in, and the
+plant dies when the last one is white. There is no separate "adult" stage: size just
+stops at 100%.
+
+## Possible future improvements
+
+- **Adulthood as part of the seed.** Make the age of maturity a gene instead of the fixed
+  65%, so some plants mature early and spend a long time as adults while others grow
+  almost until they fade. Optionally give the adult stage its own look (more flowers,
+  a visible "mature" state).
+- **Stay awake a few seconds after each timed redraw.** HOME can't wake the badge, so
+  it only works while the app is awake. The stock clock app waits about 5 seconds
+  before sleeping; a setting would trade responsiveness for battery.
+- **Guard against a reset RTC.** If the clock resets (flat battery) and Wi-Fi is not
+  available, a later NTP sync would age the plant by decades at once and kill it.
+  Treat a clock that was unset as "no time passed".
+- **Fewer flash writes.** The state is saved on every minute wake; it only needs saving
+  after a button press or when the plant dies.
+- **Nicer early life.** A visible sprout on day 1 (today it is a speck for about two
+  days), and leaves that fade in as they grow instead of popping in at full size.
+- **Flowers on low plants.** On short, rosette-like plants the flowers can stick out
+  sideways at ground level instead of rising above the plant.
+- **A cleaner launcher icon**, since the 24x24 pot with a rosette is a chunky silhouette.
 
 ## Develop on the desktop
 
