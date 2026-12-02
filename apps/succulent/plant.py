@@ -246,7 +246,7 @@ def build(seed, size, droop=0.0, bloom=0.0, fade=0.0):
             cents.append((sum(p[0] for p in pl) / len(pl), sum(p[1] for p in pl) / len(pl)))
     mx = sum(c[0] for c in cents) / len(cents)
     my = sum(c[1] for c in cents) / len(cents)
-    dists = [math.hypot(c[0] - mx, c[1] - my) for c in cents]
+    dists = [math.sqrt((c[0] - mx) ** 2 + (c[1] - my) ** 2) for c in cents]
     # rank by distance (not raw distance) so leaves go white at an even pace
     by_far = sorted(range(len(dists)), key=lambda i: -dists[i])
     rank = [0] * len(dists)

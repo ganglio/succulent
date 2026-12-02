@@ -43,11 +43,10 @@ def render(ops, zoom=1):
             _, x1, y1, x2, y2, w, sh = op
             d.line([(x1, y1), (x2, y2)], fill=SHADE[sh], width=max(1, round(w)))
         elif k == "text":
-            _, s, x, y, size, sh, align = op
+            _, s, x, y, size, sh, align, valign = op
             f = fonts.setdefault(size, ImageFont.load_default(size=7 + 5 * size))
-            tw = d.textlength(s, font=f)
-            x = x - tw / 2 if align == "c" else x - tw if align == "r" else x
-            d.text((x, y), s, fill=SHADE[sh], font=f)
+            anchor = {"l": "l", "c": "m", "r": "r"}[align] + ("m" if valign == "m" else "a")
+            d.text((x, y), s, fill=SHADE[sh], font=f, anchor=anchor)
     return img.resize((W * zoom, H * zoom), Image.NEAREST) if zoom != 1 else img
 
 

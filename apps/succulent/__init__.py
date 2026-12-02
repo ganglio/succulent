@@ -1,10 +1,12 @@
 """Succulent: a slow-growing virtual plant (and clock) for the Badger 2350.
 
-The badge sleeps between minutes. Waking restarts this script from the top, so
-everything the plant is lives in the saved state (see sim.py): on every start we
-load it, catch the simulation up to the RTC, draw one frame and sleep until the
-next minute. A button wake (or a launch from the menu) also stays up for a few
-seconds to take input.
+The clock drives the screen: after every draw we set an RTC alarm for the start
+of the next minute and sleep (the same way the stock Badger clock app does), and
+the e-ink is refreshed only when the minute changes or a button is pressed.
+Waking restarts this script from the top, so everything the plant is lives in
+the saved state (see sim.py): on every start we load it, catch the simulation up
+to the RTC and draw one frame. A button wake (or a launch from the menu) also
+stays up for a few seconds to take input.
 
 Buttons:  A water (or "plant child" after a death)   B info / back
           C "random seed" after a death
@@ -15,11 +17,37 @@ import time
 
 sys.path.insert(0, "/system/apps/succulent")
 
-import clock
-import config
-import scene
-import seed as seedlib
-import sim
+
+def crash_screen(exc):
+    """No console on the badge, so show what went wrong on the e-ink and stop.
+    Press any button to try again."""
+    try:
+        import io
+        buf = io.StringIO()
+        sys.print_exception(exc, buf)
+        text = "\n".join(buf.getvalue().strip().split("\n")[-7:])
+        print(text)
+        screen.pen = color.rgb(255, 255, 255)
+        screen.clear()
+        screen.pen = color.rgb(0, 0, 0)
+        screen.font = font.smart
+        screen.text("Succulent crashed:", 4, 3)
+        screen.text(text, rect(4, 18, 256, 154))
+        display.update()
+    except Exception:
+        pass
+    badge.sleep()
+
+
+# The imports are inside the try too, so a missing file shows up on screen.
+try:
+    import clock
+    import config
+    import scene
+    import seed as seedlib
+    import sim
+except Exception as e:
+    crash_screen(e)
 
 STATE_NAME = "succulent"
 
@@ -27,10 +55,8 @@ STATE_NAME = "succulent"
 # for debugging on the device.
 TIME_SCALE = 1
 
-# Wake up every minute to redraw (the clock changes, and so does the plant).
-# The Badgeware docs show exactly this for a Badger clock, but it is UNVERIFIED
-# here: if a timed wake drops back to the app menu instead of restarting this
-# app, set it to False (sleeps until a button is pressed; clock then goes stale).
+# Wake up on every minute change to redraw (an RTC alarm, like the stock clock
+# app). False: sleep until a button is pressed, and the clock goes stale.
 WAKE_EVERY_MINUTE = True
 AWAKE_AFTER_INPUT_S = 20
 
@@ -69,14 +95,28 @@ def draw(ops):
             screen.pen = shades[sh]
             screen.shape(shape.line(x1, y1, x2, y2, w))
         elif kind == "text":
-            _, s, x, y, size, sh, align = op
+            _, s, x, y, size, sh, align, valign = op
             screen.pen = shades[sh]
-            w, _h = screen.measure_text(s, size)
-            if align == "c":
-                x -= w / 2
-            elif align == "r":
-                x -= w
-            screen.text(s, x, y, size)
+            if valign == "m":
+                # let the font's own metrics centre it: lay it out in a band
+                # (18 px, as tall as the soil) centred on y
+                if align == "c":
+                    band = rect(x - 100, y - 9, 200, 18)
+                    h = image.CENTER
+                elif align == "r":
+                    band = rect(0, y - 9, x, 18)
+                    h = image.RIGHT
+                else:
+                    band = rect(x, y - 9, screen.width - x, 18)
+                    h = image.LEFT
+                screen.text(s, band, size, align=(h, image.MIDDLE))
+            else:
+                w, _h = screen.measure_text(s, size)
+                if align == "c":
+                    x -= w / 2
+                elif align == "r":
+                    x -= w
+                screen.text(s, x, y, size)
     display.update()      # push the framebuffer to the e-ink, nothing else
 
 
@@ -96,8 +136,7 @@ def local_hm():
     return clock.local_hm(clock.now(), config.UTC_OFFSET_MIN)
 
 
-def frame_for(state, mode):
-    hm = local_hm()
+def frame_for(state, mode, hm):
     if state["phase"] == sim.PHASE_NEW:
         return scene.welcome(hm)
     if state["phase"] == sim.PHASE_DEAD:
@@ -154,11 +193,14 @@ def set_refresh(full):
         pass
 
 
-def sleep_to_next_minute():
-    badge.sleep(max(1, 60 - rtc.datetime()[5]))
+def arm_alarm():
+    """RTC alarm at the start of the next minute. The RTC has its own crystal,
+    so unlike badge.sleep(seconds) it doesn't wake early or late."""
+    rtc.set_alarm(seconds=60 - rtc.datetime()[5])
 
 
 def main():
+    rtc.clear_alarm()            # the alarm that woke us, if that's what did
     state = load()
     mode = "growing"
     quiet = timed_wake()
@@ -167,12 +209,20 @@ def main():
             clock.sync_ntp()
         sim.tick(state, now())
 
+    shown = [None]               # the (hour, minute) currently on the screen
+
+    def show(full=False):
+        hm = local_hm()
+        set_refresh(full or hm[1] == 0)      # a full refresh on the hour
+        draw(frame_for(state, mode, hm))
+        shown[0] = hm
+        if WAKE_EVERY_MINUTE:
+            arm_alarm()
+
     # We don't use run(): it pushes a frame to the screen every loop, and an
     # e-ink refresh is slow and flashes. Poll the buttons ourselves and draw
-    # only when something changed.
-    set_refresh(full=not quiet or local_hm()[1] == 0)
-    draw(frame_for(state, mode))
-    set_refresh(full=False)
+    # only when the minute changed or a button was pressed.
+    show(full=not quiet)
 
     if not quiet:
         # The press that woke us is still down: count it, once.
@@ -187,15 +237,18 @@ def main():
             if pressed:
                 mode = new_mode
                 save(state)
-                draw(frame_for(state, mode))
                 deadline = time.ticks_add(time.ticks_ms(), AWAKE_AFTER_INPUT_S * 1000)
+            if pressed or local_hm() != shown[0]:
+                show()
             time.sleep_ms(50)
 
     save(state)
-    if WAKE_EVERY_MINUTE:
-        sleep_to_next_minute()
-    else:
-        badge.sleep()    # until a button is pressed; the e-ink keeps the last frame
+    if not WAKE_EVERY_MINUTE:
+        rtc.clear_alarm()
+    badge.sleep()    # wakes on the alarm (or a button); the e-ink keeps the last frame
 
 
-main()
+try:
+    main()
+except Exception as e:
+    crash_screen(e)

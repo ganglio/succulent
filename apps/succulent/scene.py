@@ -15,8 +15,9 @@ from seed import gene
 BLACK, DARK, LIGHT, WHITE = 0, 1, 2, 3
 
 
-def _text(s, x, y, size=1, shade=BLACK, align="l"):
-    return ("text", s, x, y, size, shade, align)
+def _text(s, x, y, size=1, shade=BLACK, align="l", valign="t"):
+    """valign "t": y is the top of the text. "m": y is the vertical middle."""
+    return ("text", s, x, y, size, shade, align, valign)
 
 
 def _soil():
@@ -42,9 +43,12 @@ def _clock(hm):
 
 def _hints(a="", b="", c="", shade=WHITE):
     """Button labels, set in the soil above where the A/B/C buttons are."""
-    y = H - 11
-    return [_text(a, 14, y, 1, shade, "l"), _text(b, W // 2, y, 1, shade, "c"),
-            _text(c, W - 14, y, 1, shade, "r")]
+    y = (GROUND_Y + H) // 2          # middle of the soil band
+    ops = []
+    for label, x, align in ((a, 14, "l"), (b, W // 2, "c"), (c, W - 14, "r")):
+        if label:
+            ops.append(_text(label, x, y, 1, shade, align, "m"))
+    return ops
 
 
 def _seed_shape(seed):
@@ -76,7 +80,19 @@ def seed_planted(seed, hm=None):
             + _hints("water", "info", "") + _clock(hm))
 
 
-def _water_bar(level, x=8, y=8, w=44, h=7):
+def _can(x, y):
+    """A little watering can, about 21 x 16 px, spout pointing right at the bar."""
+    P = lambda pts: [(x + px, y + py) for px, py in pts]
+    ops = [("poly", P([(3, 6), (13, 6), (14, 16), (2, 16)]), BLACK, None),         # body
+           ("poly", P([(5, 8), (11, 8), (11, 10), (5, 10)]), WHITE, None)]          # a highlight
+    for (x1, y1, x2, y2, w) in ((13, 14, 18, 8, 2),                                  # spout
+                                (3, 8, 0, 8, 2), (0, 8, 0, 14, 2), (0, 14, 3, 14, 2)):  # handle
+        ops.append(("line", x + x1, y + y1, x + x2, y + y2, w, BLACK))
+    ops.append(("poly", P([(16, 4), (21, 6), (19, 10), (15, 8)]), BLACK, None))     # rose
+    return ops
+
+
+def _water_bar(level, x=32, y=11, w=44, h=7):
     fill = int((w - 2) * max(0.0, min(1.0, level)))
     ops = [("poly", [(x, y), (x + w, y), (x + w, y + h), (x, y + h)], WHITE, BLACK)]
     if fill > 0:
@@ -87,12 +103,11 @@ def _water_bar(level, x=8, y=8, w=44, h=7):
 def growing(state, hm=None):
     v = sim.view(state)
     ops = build(state["seed"], v["size"], v["droop"], v["bloom"], v["fade"]) + _soil()
-    ops += _water_bar(v["water"])
-    ops.append(_text("water", 8, 18, 1, BLACK, "l"))
+    ops += _can(6, 5) + _water_bar(v["water"])
     day = int(state["age_h"] // 24) + 1
-    ops.append(_text("Day %d" % day, W - 8, 26, 1, BLACK, "r"))
+    ops.append(_text("Day %d" % day, W - 8, 36, 1, BLACK, "r"))
     if v["water"] < 0.2:
-        ops.append(_text("thirsty!", W - 8, 38, 1, BLACK, "r"))
+        ops.append(_text("thirsty!", W - 8, 48, 1, BLACK, "r"))
     return ops + _hints("water", "info", "") + _clock(hm)
 
 
