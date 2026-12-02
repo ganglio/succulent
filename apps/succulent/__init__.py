@@ -61,7 +61,7 @@ WAKE_EVERY_MINUTE = True
 AWAKE_AFTER_INPUT_S = 20     # stay up this long after a button press
 AWAKE_AFTER_REFRESH_S = 5    # ... and this long after a timed redraw, so buttons
                              # (HOME too: it cannot wake the badge) get a chance
-BOOT_WINDOW_MS = 6000        # a wake press is only trusted this soon after boot
+BOOT_WINDOW_MS = 6000        # the wake-time button snapshot is only trusted this soon after boot
 
 SHADES = None
 
@@ -224,21 +224,14 @@ def arm_alarm():
     rtc.set_alarm(seconds=60 - rtc.datetime()[5])
 
 
-def wake_button():
-    """The button whose press woke the badge, or None.
+def held_at_wake(button):
+    """Was `button` held down when the badge woke up?
 
-    Waking from sleep is a cold boot, and the firmware only reads which buttons
-    are held once it is up. A quick tap is over by then, so the wake reason is
-    the only record of it. That reason lasts for the whole boot, so it is only
-    trusted shortly after boot; later we were launched from the menu."""
-    if time.ticks_ms() > BOOT_WINDOW_MS:
-        return None
-    try:
-        import powman
-        return {powman.WAKE_BUTTON_A: BUTTON_A, powman.WAKE_BUTTON_B: BUTTON_B,
-                powman.WAKE_BUTTON_C: BUTTON_C}.get(badge.wake_reason())
-    except Exception:
-        return None
+    The firmware latches the button state once, early in power-up, and that
+    snapshot lasts for the whole boot. So it is only meaningful just after a
+    wake; if we were launched from the menu later in the same boot it is stale,
+    and trusting it would press the button that woke the menu all over again."""
+    return time.ticks_ms() < BOOT_WINDOW_MS and badge.pressed_to_wake(button)
 
 
 def main():
@@ -247,7 +240,6 @@ def main():
     phase0 = state["phase"]
     mode = "growing"
     quiet = timed_wake()
-    woke = None if quiet else wake_button()
     # Only try Wi-Fi when someone is there: doing it on every minute wake would
     # flatten the battery if the clock stays unset.
     if state["phase"] == sim.PHASE_GROWING and not quiet and not clock.looks_set():
@@ -268,7 +260,7 @@ def main():
     # is refreshed once with the result and not twice.
     if not quiet:
         badge.poll()
-        down = lambda b: b == woke or badge.pressed(b) or badge.pressed_to_wake(b)
+        down = lambda b: badge.pressed(b) or held_at_wake(b)
         mode, pressed = handle_buttons(state, mode, down)
         if pressed:
             save(state)
