@@ -145,8 +145,10 @@ def tick(state, now):
     drain = drain_per_h(sd)
     cost = _drought_cost(sd)
     remaining = (now - state["last_tick"]) / 3600.0
-    if remaining < 0:                      # clock moved backwards: just resync
-        state["last_tick"] = now
+    if remaining < 0:
+        # The clock is behind where we last left it (reset, or set back). Leave
+        # last_tick alone: the plant waits until the clock catches up, rather
+        # than later being aged by however far the clock jumps forward.
         return state
     while remaining > 1e-6:
         dt = min(STEP_H, remaining)
@@ -165,6 +167,28 @@ def tick(state, now):
             break
     state["last_tick"] = now
     return state
+
+
+def advance(state, now, min_epoch=0):
+    """Catch the plant up to the clock, unless the clock can't be trusted.
+
+    `min_epoch` is the earliest time a working clock can show (an RTC that lost
+    power restarts in an earlier year). Before that, nothing is known about
+    elapsed time, so the plant waits. A plant last updated before that point
+    (planted while the clock was unset) is re-based on the first good reading:
+    it didn't age, instead of aging by decades.
+
+    Returns True if the state was changed in a way that must be saved even if
+    nothing else happens (a re-base). Ordinary catch-up is not worth saving: the
+    same result is recomputed from the last save.
+    """
+    if state["phase"] != PHASE_GROWING or now < min_epoch:
+        return False
+    if state["last_tick"] < min_epoch:
+        state["planted_at"] = state["last_tick"] = now
+        return True
+    tick(state, now)
+    return False
 
 
 def water(state, now):

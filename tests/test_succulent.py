@@ -193,6 +193,29 @@ class SimTests(unittest.TestCase):
         before = dict(st)
         sim.tick(st, 500 * H)
         self.assertEqual(st["age_h"], before["age_h"])
+        self.assertEqual(st["last_tick"], before["last_tick"])       # waits for the clock
+
+    def test_a_clock_that_was_reset_does_not_age_the_plant_when_it_comes_back(self):
+        start = 5000 * H                                      # a real, good clock
+        st = grown(a_seed(), 20, now0=start)
+        age = st["age_h"]
+        epoch = 1000 * H                                      # "a working clock reads at least this"
+        self.assertFalse(sim.advance(st, 10, epoch))          # clock reset to near zero
+        self.assertEqual(st["age_h"], age)
+        sim.advance(st, start + 21 * H, epoch)                # and set right again
+        self.assertAlmostEqual(st["age_h"], age + 1.0, places=6)   # just the hour that really passed
+
+    def test_a_plant_planted_while_the_clock_was_unset_is_rebased(self):
+        epoch = 1000 * H
+        st = sim.plant(sim.new_state(), a_seed(), 50)         # planted with an unset clock
+        self.assertFalse(sim.advance(st, 80, epoch))          # still unset: waits
+        self.assertEqual(st["age_h"], 0.0)
+        self.assertTrue(sim.advance(st, epoch + 5 * H, epoch))    # clock comes good: needs saving
+        self.assertEqual(st["age_h"], 0.0)
+        self.assertEqual(st["last_tick"], epoch + 5 * H)
+        sim.advance(st, epoch + 7 * H, epoch)                 # then it ages normally
+        self.assertAlmostEqual(st["age_h"], 2.0, places=6)
+        self.assertFalse(sim.advance(sim.new_state(), epoch + H, epoch))   # nothing growing: nothing to do
 
 
 class ClockTests(unittest.TestCase):

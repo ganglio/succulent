@@ -36,6 +36,12 @@ and it survives power-off and app updates. It is made to survive them:
 - Fields a newer version added get their defaults; out-of-range numbers are clamped.
 - Anything unusable (wrong types, a broken seed, an unknown phase, an unreadable file)
   resets to a first launch instead of crashing.
+- If the RTC loses power and restarts in an earlier year, the plant waits instead of aging.
+  A plant planted while the clock was unset is re-based when real time returns, so it
+  doesn't age by decades at once. (Wi-Fi/NTP is only tried when someone presses a button.)
+- To spare the flash, the file is only written after a button press, when a loaded state
+  had to be repaired, on a re-base, or when the plant dies. Quiet minute wake-ups don't
+  save: the next start recomputes the catch-up from the last save and gets the same plant.
 
 ## Life cycle
 
@@ -52,11 +58,6 @@ stops at 100%.
   65%, so some plants mature early and spend a long time as adults while others grow
   almost until they fade. Optionally give the adult stage its own look (more flowers,
   a visible "mature" state).
-- **Guard against a reset RTC.** If the clock resets (flat battery) and Wi-Fi is not
-  available, a later NTP sync would age the plant by decades at once and kill it.
-  Treat a clock that was unset as "no time passed".
-- **Fewer flash writes.** The state is saved on every minute wake; it only needs saving
-  after a button press or when the plant dies.
 - **Nicer early life.** A visible sprout on day 1 (today it is a speck for about two
   days), and leaves that fade in as they grow instead of popping in at full size.
 - **Flowers on low plants.** On short, rosette-like plants the flowers can stick out

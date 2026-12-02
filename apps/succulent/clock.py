@@ -22,6 +22,11 @@ def to_seconds(dt):
     return days_from_civil(dt[0], dt[1], dt[2]) * 86400 + dt[3] * 3600 + dt[4] * 60 + dt[5]
 
 
+# Earliest time a working clock can show: 2025-01-01 UTC. An RTC that lost power
+# restarts years before this.
+MIN_EPOCH = days_from_civil(2025, 1, 1) * 86400
+
+
 def now():
     """Seconds from the badge RTC (`rtc` is a Badgeware global)."""
     return to_seconds(rtc.datetime())
@@ -35,7 +40,7 @@ def local_hm(utc_seconds, offset_min):
 
 def looks_set():
     """An RTC that was never set reads as a year long before this was written."""
-    return rtc.datetime()[0] >= 2025
+    return now() >= MIN_EPOCH
 
 
 def sync_ntp(timeout_s=20):

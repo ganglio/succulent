@@ -129,13 +129,20 @@ def save(state):
 
 def load():
     """The saved state, repaired. Never raises: if what is on flash is unusable we
-    start over as on a first launch (sim.sanitize) rather than crash."""
+    start over as on a first launch (sim.sanitize) rather than crash.
+    Returns (state, repaired): repaired is True if it differs from what was saved."""
     raw = sim.new_state()
     try:
         State.load(STATE_NAME, raw)
     except Exception:
         pass
-    return sim.sanitize(raw)
+    state = sim.sanitize(raw)
+    return state, state != raw
+
+
+def advance(state):
+    """Catch the plant up to the RTC. True if the state needs saving (a re-base)."""
+    return sim.advance(state, clock.now() * TIME_SCALE, clock.MIN_EPOCH * TIME_SCALE)
 
 
 def local_hm():
@@ -236,14 +243,16 @@ def wake_button():
 
 def main():
     rtc.clear_alarm()            # the alarm that woke us, if that's what did
-    state = load()
+    state, dirty = load()        # dirty: needs saving even if nothing else happens
+    phase0 = state["phase"]
     mode = "growing"
     quiet = timed_wake()
     woke = None if quiet else wake_button()
-    if state["phase"] == sim.PHASE_GROWING:
-        if not clock.looks_set():
-            clock.sync_ntp()
-        sim.tick(state, now())
+    # Only try Wi-Fi when someone is there: doing it on every minute wake would
+    # flatten the battery if the clock stays unset.
+    if state["phase"] == sim.PHASE_GROWING and not quiet and not clock.looks_set():
+        clock.sync_ntp()
+    dirty = advance(state) or dirty
 
     shown = [None]               # the (hour, minute) currently on the screen
 
@@ -263,6 +272,7 @@ def main():
         mode, pressed = handle_buttons(state, mode, down)
         if pressed:
             save(state)
+            dirty = True
     show(full=not quiet)
 
     # We don't use run(): it pushes a frame to the screen every loop, and an
@@ -270,19 +280,29 @@ def main():
     # only when the minute changed or a button was pressed.
     window = AWAKE_AFTER_REFRESH_S if quiet else AWAKE_AFTER_INPUT_S
     deadline = time.ticks_add(time.ticks_ms(), window * 1000)
+    next_advance = time.ticks_add(time.ticks_ms(), 1000)
     while time.ticks_diff(deadline, time.ticks_ms()) > 0:
         badge.poll()
-        if state["phase"] == sim.PHASE_GROWING:
-            sim.tick(state, now())
+        if time.ticks_diff(time.ticks_ms(), next_advance) >= 0:
+            # once a second is plenty (it notices a death); many tiny steps
+            # would only add float32 rounding noise
+            dirty = advance(state) or dirty
+            next_advance = time.ticks_add(time.ticks_ms(), 1000)
         mode, pressed = handle_buttons(state, mode, badge.pressed)
         if pressed:
             save(state)
+            dirty = True
             deadline = time.ticks_add(time.ticks_ms(), AWAKE_AFTER_INPUT_S * 1000)
         if pressed or local_hm() != shown[0]:
             show()
         time.sleep_ms(50)
 
-    save(state)
+    # Flash wears out, so don't rewrite the file on every quiet minute wake: the
+    # next start recomputes the catch-up from the last save and gets the same
+    # plant. Save when something happened (a press, a repair, a re-base) or the
+    # plant died (its random offspring seed would otherwise be rolled again).
+    if dirty or state["phase"] != phase0:
+        save(state)
     if not WAKE_EVERY_MINUTE:
         rtc.clear_alarm()
     badge.sleep()    # wakes on the alarm (or a button); the e-ink keeps the last frame
