@@ -15,6 +15,7 @@ its offspring or start from a random seed.
 | `config.py` | Settings: UTC offset for the on-screen clock. |
 | `clock.py` | Seconds from the battery-backed RTC; best-effort NTP sync. |
 | `__init__.py` | The badge app: load state, catch up, draw, handle buttons, sleep. |
+| `icon.png` | The 24x24 launcher icon: a rosette of plump petals in a shaded pot, in the screen's four shades. Drawn by `tools/make_icon.py`. |
 
 Everything except `clock.now()` and `__init__.py` is plain Python and runs on a desktop.
 
@@ -116,7 +117,6 @@ stops at 100%.
   days), and leaves that fade in as they grow instead of popping in at full size.
 - **Flowers on low plants.** On short, rosette-like plants the flowers can stick out
   sideways at ground level instead of rising above the plant.
-- **A cleaner launcher icon**, since the 24x24 pot with a rosette is a chunky silhouette.
 
 ## Develop on the desktop
 
@@ -127,10 +127,26 @@ python3 -m venv .venv && .venv/bin/pip install -r tools/requirements.txt
 .venv/bin/python tools/preview.py growth 3     # one seed at several ages
 .venv/bin/python tools/preview.py life 5       # a whole simulated life
 .venv/bin/python tools/preview.py screens      # every UI screen
+.venv/bin/python tools/preview.py frames 33    # a whole life every 15 min: PNGs, GIF, contact sheets
+.venv/bin/python tools/preview.py variety      # adult plants: random seeds and one-gene sweeps
+.venv/bin/python tools/make_icon.py            # redraw apps/succulent/icon.png (+ a big preview in out/)
 ```
 
-## Install on the badge
+## Install on the Badger
 
-Double-tap RESET so the `Badger2350` drive appears, copy `apps/succulent/` into
-its `apps/` folder, eject. Put Wi-Fi details in `secrets.py` on the drive if you
-want NTP time sync (only used when the RTC has never been set).
+1. Double-tap RESET so the `Badger2350` drive appears.
+2. Copy the `apps/succulent/` folder into the drive's `apps/` folder.
+3. While the drive is still mounted, set up what you need:
+   - **Time zone:** the clock shows UTC unless you set `UTC_OFFSET_MIN` in
+     `apps/succulent/config.py` (for example `60` for CET).
+   - **Wi-Fi, for automatic time sync (optional):** put your details in the `secrets.py`
+     on the drive:
+
+     ```python
+     WIFI_SSID = "your network"
+     WIFI_PASSWORD = "your password"
+     ```
+
+     It's only used to fetch the time over NTP, when the Badger's clock isn't set (for
+     example after the battery went flat), and only when you press a button.
+4. Eject the drive. The Badger reboots into its menu, and the app is there.
