@@ -44,8 +44,42 @@ class SeedTests(unittest.TestCase):
         child = seedlib.mutate(sd, rand=random.Random(5).random)
         self.assertTrue(seedlib.is_valid(child))
         self.assertNotEqual(sd, child)
-        close = sum(1 for a, b in zip(sd, child) if abs(a - b) < 60)
+        close = sum(1 for n in seedlib.GENES if abs(sd[n] - child[n]) < 60)
         self.assertGreater(close, seedlib.N_GENES // 2)
+
+    def test_seed_is_a_dict_of_named_genes_plus_salt(self):
+        sd = a_seed()
+        self.assertEqual(set(sd), set(seedlib.GENES) | {"salt"})
+
+    def test_normalize_fills_missing_genes_and_drops_unknown_ones(self):
+        sd = a_seed()
+        del sd["height"]
+        sd["gene_from_the_future"] = 7
+        out = seedlib.normalize(sd)
+        self.assertEqual(out["height"], seedlib.DEFAULT_GENE)
+        self.assertNotIn("gene_from_the_future", out)
+        self.assertEqual(out["branching"], sd["branching"])
+        self.assertEqual(out["salt"], sd["salt"])
+        self.assertTrue(seedlib.is_valid(out))
+
+    def test_normalize_upgrades_the_old_list_format(self):
+        old = [10 * i for i in range(16)]                 # an early version had 16 genes
+        out = seedlib.normalize(old)
+        self.assertEqual([out[n] for n in seedlib.GENES[:16]], old)
+        self.assertEqual(out[seedlib.GENES[16]], seedlib.DEFAULT_GENE)
+        self.assertEqual(out["salt"], seedlib.normalize(list(old))["salt"])   # stable
+
+    def test_normalize_rejects_garbage(self):
+        for bad in (None, "seed", 5, [], ["x"], {"branching": "lots"}, {"branching": None},
+                    {"branching": float("nan")}, {"branching": True}, [1, None]):
+            with self.assertRaises(ValueError, msg=repr(bad)):
+                seedlib.normalize(bad) if bad != [] else (_ for _ in ()).throw(ValueError)
+
+    def test_layout_depends_on_the_salt_not_on_the_gene_list(self):
+        a, b = a_seed(1), a_seed(2)
+        b["salt"] = a["salt"]
+        ra, rb = plant.Rng(a), plant.Rng(b)
+        self.assertEqual([ra.f() for _ in range(10)], [rb.f() for _ in range(10)])
 
 
 class PlantTests(unittest.TestCase):
@@ -139,6 +173,12 @@ class SimTests(unittest.TestCase):
         self.assertEqual(sim.view(before)["fade"], 0.0)
         self.assertGreater(sim.view(after)["fade"], 0.0)
 
+    def test_reset_goes_back_to_a_first_launch(self):
+        st = grown(a_seed(), 30)
+        same = sim.reset(st)
+        self.assertIs(same, st)
+        self.assertEqual(st, sim.new_state())
+
     def test_catch_up_is_same_as_ticking(self):
         sd = a_seed()
         one = grown(sd, 60)
@@ -169,6 +209,97 @@ class ClockTests(unittest.TestCase):
         self.assertEqual(clock.local_hm(t, -300), (18, 59))
 
 
+class SanitizeTests(unittest.TestCase):
+    def fresh(self, state):
+        return state == sim.new_state()
+
+    def test_a_good_state_survives_a_json_round_trip(self):
+        import json
+        st = grown(a_seed(), 40)
+        sim.water(st, 40 * H)
+        self.assertEqual(sim.sanitize(json.loads(json.dumps(st))), st)
+
+    def test_a_dead_state_survives_too(self):
+        import json
+        st = grown(a_seed(), 14 * 24)
+        self.assertEqual(st["phase"], sim.PHASE_DEAD)
+        self.assertEqual(sim.sanitize(json.loads(json.dumps(st))), st)
+
+    def test_garbage_resets_to_a_first_launch(self):
+        good = grown(a_seed(), 30)
+        cases = [None, "x", 5, [], {}, {"phase": "bogus"}, {"phase": None}]
+        for key, value in (("seed", None), ("seed", "abc"), ("seed", {"salt": "x"}), ("seed", [None]),
+                           ("water", "wet"), ("water", None), ("age_h", float("nan")),
+                           ("age_h", None), ("bio_h", [1]), ("last_tick", "yesterday"),
+                           ("generation", True), ("phase", 3)):
+            bad = dict(good)
+            bad[key] = value
+            cases.append(bad)
+        for bad in cases:
+            self.assertTrue(self.fresh(sim.sanitize(bad)), repr(bad))
+
+    def test_out_of_range_numbers_are_clamped_not_fatal(self):
+        bad = dict(grown(a_seed(), 30), water=5.0, age_h=-3)
+        out = sim.sanitize(bad)
+        self.assertEqual(out["phase"], sim.PHASE_GROWING)
+        self.assertEqual(out["water"], 1.0)
+        self.assertEqual(out["age_h"], 0.0)
+
+    def test_fields_added_by_a_newer_version_get_defaults(self):
+        old = grown(a_seed(), 30)
+        del old["waterings"], old["died_at"]
+        out = sim.sanitize(old)
+        self.assertEqual(out["waterings"], 0)
+        self.assertEqual(out["phase"], sim.PHASE_GROWING)
+
+    def test_a_state_saved_with_the_old_list_seed_is_upgraded_and_still_runs(self):
+        st = grown(a_seed(), 30)
+        st["seed"] = [st["seed"][n] for n in seedlib.GENES[:16]]       # as an early version saved it
+        out = sim.sanitize(st)
+        self.assertEqual(out["phase"], sim.PHASE_GROWING)
+        self.assertTrue(seedlib.is_valid(out["seed"]))
+        sim.tick(out, 60 * H)
+        scene.growing(out, (9, 0))
+
+    def test_a_bad_offspring_seed_is_dropped_and_a_random_one_is_used(self):
+        st = grown(a_seed(), 14 * 24)
+        st["next_seed"] = "junk"
+        out = sim.sanitize(st)
+        self.assertEqual(out["phase"], sim.PHASE_DEAD)
+        self.assertIsNone(out["next_seed"])
+        sim.plant_next(out, 99, offspring=True)
+        self.assertEqual(out["phase"], sim.PHASE_GROWING)
+
+    def test_random_junk_never_raises_and_always_gives_a_drawable_state(self):
+        rnd = random.Random(0)
+
+        def junk(depth=0):
+            kind = rnd.randrange(8 if depth < 2 else 5)
+            if kind == 0: return None
+            if kind == 1: return rnd.choice([True, False])
+            if kind == 2: return rnd.randrange(-1000, 100000)
+            if kind == 3: return rnd.choice([0.0, -1.5, 3.7e300, float("nan"), float("inf")])
+            if kind == 4: return rnd.choice(["", "growing", "dead", "new", "zzz"])
+            if kind == 5: return [junk(depth + 1) for _ in range(rnd.randrange(0, 20))]
+            return {rnd.choice(list(seedlib.GENES) + ["salt", "x"]): junk(depth + 1) for _ in range(rnd.randrange(0, 20))}
+
+        base = grown(a_seed(), 30)
+        for _ in range(500):
+            bad = dict(base)
+            for key in rnd.sample(list(bad), rnd.randrange(1, 5)):
+                bad[key] = junk()
+            out = sim.sanitize(bad if rnd.random() < 0.9 else junk())
+            self.assertIn(out["phase"], (sim.PHASE_NEW, sim.PHASE_GROWING, sim.PHASE_DEAD))
+            if out["phase"] == sim.PHASE_NEW:
+                scene.welcome((1, 2))
+            elif out["phase"] == sim.PHASE_GROWING:
+                sim.tick(out, out["last_tick"] + 5 * H)
+                scene.growing(out, (1, 2))
+                scene.info(out, (1, 2))
+            else:
+                scene.dead(out, (1, 2))
+
+
 class SceneTests(unittest.TestCase):
     def test_all_screens_build(self):
         sd = a_seed()
@@ -179,6 +310,7 @@ class SceneTests(unittest.TestCase):
             scene.growing(st, hm)
             scene.info(st, hm)
             scene.dead(grown(sd, 14 * 24), hm)
+            scene.confirm_reset(hm)
         dead = grown(sd, 14 * 24)
         scene.dead(dead)
 

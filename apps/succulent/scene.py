@@ -77,7 +77,7 @@ def seed_planted(seed, hm=None):
             + [("poly", mound, DARK, BLACK), ("poly", _seed_shape(seed), LIGHT, BLACK),
                _text("Seed planted", W // 2, 40, 2, BLACK, "c"),
                _text("Water it with A", W // 2, 66, 1, BLACK, "c")]
-            + _hints("water", "info", "") + _clock(hm))
+            + _hints("water", "info", "reset") + _clock(hm))
 
 
 def _can(x, y):
@@ -108,7 +108,7 @@ def growing(state, hm=None):
     ops.append(_text("Day %d" % day, W - 8, 36, 1, BLACK, "r"))
     if v["water"] < 0.2:
         ops.append(_text("thirsty!", W - 8, 48, 1, BLACK, "r"))
-    return ops + _hints("water", "info", "") + _clock(hm)
+    return ops + _hints("water", "info", "reset") + _clock(hm)
 
 
 def info(state, hm=None):
@@ -127,7 +127,16 @@ def info(state, hm=None):
     ops = _soil() + [_text("Your succulent", 10, 10, 2, BLACK, "l")]
     for i, ln in enumerate(lines):
         ops.append(_text(ln, 10, 44 + i * 14, 1, BLACK, "l"))
-    return ops + _hints("water", "back", "") + _clock(hm)
+    return ops + _hints("water", "back", "reset") + _clock(hm)
+
+
+def confirm_reset(hm=None):
+    """Asked before throwing the plant away. Anything but A keeps it."""
+    return (_soil()
+            + [_text("Pull it up?", W // 2, 48, 2, BLACK, "c"),
+               _text("The plant and its seed will be gone.", W // 2, 78, 1, BLACK, "c"),
+               _text("You will start again from scratch.", W // 2, 92, 1, BLACK, "c")]
+            + _hints("uproot", "keep", "") + _clock(hm))
 
 
 _CAUSE = {

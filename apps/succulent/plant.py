@@ -2,8 +2,8 @@
 
 build(seed, size, droop, bloom, fade) -> list of draw ops.
 
-The same inputs always give the same plant: all variation comes from the seed,
-through a small integer PRNG of our own (so CPython and MicroPython agree
+The same inputs always give the same plant: all variation comes from the seed (its genes
+and its salt), through a small integer PRNG of our own (so CPython and MicroPython agree
 exactly, and nothing depends on `random`). The PRNG is always consumed in the
 same order whatever `size` is, so a plant at 40% is the same plant as at 100%,
 just smaller and with fewer leaves: growth is smooth and never reshuffles.
@@ -33,12 +33,13 @@ def _clamp01(x):
 
 
 class Rng:
-    """xorshift32, seeded from the seed bytes with FNV-1a."""
+    """xorshift32, seeded from the seed's salt (mixed with FNV-1a)."""
 
     def __init__(self, seed):
+        salt = seed["salt"]
         h = 2166136261
-        for b in seed:
-            h = ((h ^ b) * 16777619) & 0xFFFFFFFF
+        for shift in (0, 8, 16, 24):
+            h = ((h ^ ((salt >> shift) & 255)) * 16777619) & 0xFFFFFFFF
         self.s = h or 1
 
     def f(self):

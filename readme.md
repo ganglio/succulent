@@ -8,9 +8,9 @@ its offspring or start from a random seed.
 
 | File (`apps/succulent/`) | Role |
 |---|---|
-| `seed.py`  | A seed is 17 genes (ints 0-255): branching, height, leaves, spikes, flowers, thirst, tolerance, lifespan, when it starts to fade... `mutate()` makes the offspring seed. |
+| `seed.py`  | A seed is a dict of named genes (ints 0-255: branching, height, leaves, spikes, flowers, thirst, tolerance, lifespan, when it starts to fade...) plus a `salt` that fixes the random layout. `mutate()` makes the offspring seed; `normalize()` repairs a saved one. |
 | `plant.py` | `build(seed, size, droop, bloom, fade)` -> draw ops. Deterministic: own integer PRNG seeded from the seed, so a plant at 40% is the same plant as at 100%. |
-| `sim.py`   | Growth, water and death over a JSON-friendly state dict. Simulated in 15 min steps, so the badge catches up exactly after sleeping. Thirst stunts growth; staying dry or over-watering shortens life. |
+| `sim.py`   | Growth, water and death over a JSON-friendly state dict. Simulated in 15 min steps, so the badge catches up exactly after sleeping. Thirst stunts growth; staying dry or over-watering shortens life. `sanitize()` makes a loaded state safe. |
 | `scene.py` | Each screen (welcome, planted, growing, info, dead) as draw ops. |
 | `config.py` | Settings: UTC offset for the on-screen clock. |
 | `clock.py` | Seconds from the battery-backed RTC; best-effort NTP sync. |
@@ -20,7 +20,22 @@ Everything except `clock.now()` and `__init__.py` is plain Python and runs on a 
 
 The badge wakes every minute to redraw, so the top-right corner doubles as a clock (set `UTC_OFFSET_MIN` in `config.py`).
 
-Buttons: **A** water (after a death: plant the offspring), **B** info / back, **C** (after a death: plant a random seed).
+Buttons: **A** water (after a death: plant the offspring), **B** info / back, **C** reset (asks first; **A** confirms, anything else keeps the plant; after a death: plant a random seed).
+
+If the app crashes, the error is shown on the screen instead of failing silently.
+
+## Saved state
+
+The state is one JSON file, `/state/succulent.json` (see `sim.new_state()` for the fields),
+and it survives power-off and app updates. It is made to survive them:
+
+- Genes are stored by name, so an update can add or remove genes. A saved seed missing a
+  gene gets a default for it, unknown ones are dropped, and the plant's layout comes from
+  the stored `salt`, not from the gene list, so existing plants keep their shape.
+- Seeds saved by early versions as a plain list are upgraded on load.
+- Fields a newer version added get their defaults; out-of-range numbers are clamped.
+- Anything unusable (wrong types, a broken seed, an unknown phase, an unreadable file)
+  resets to a first launch instead of crashing.
 
 ## Life cycle
 
@@ -37,9 +52,6 @@ stops at 100%.
   65%, so some plants mature early and spend a long time as adults while others grow
   almost until they fade. Optionally give the adult stage its own look (more flowers,
   a visible "mature" state).
-- **Stay awake a few seconds after each timed redraw.** HOME can't wake the badge, so
-  it only works while the app is awake. The stock clock app waits about 5 seconds
-  before sleeping; a setting would trade responsiveness for battery.
 - **Guard against a reset RTC.** If the clock resets (flat battery) and Wi-Fi is not
   available, a later NTP sync would age the plant by decades at once and kill it.
   Treat a clock that was unset as "no time passed".

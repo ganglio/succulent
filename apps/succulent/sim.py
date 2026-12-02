@@ -35,9 +35,53 @@ def new_state():
         "dry_h": 0.0,         # hours spent at zero water
         "drown_h": 0.0,       # life lost to over-watering
         "cause": None,
+        "died_at": 0,
         "generation": 0,
         "waterings": 0,
     }
+
+
+# ---- loading ----------------------------------------------------------------
+
+_PHASES = (PHASE_NEW, PHASE_GROWING, PHASE_DEAD)
+_CAUSES = ("age", "thirst", "drowned")
+_FLOATS = (("age_h", 1e6), ("bio_h", 1e6), ("dry_h", 1e6), ("drown_h", 1e6), ("water", 1.0))
+_INTS = (("planted_at", 1e12), ("last_tick", 1e12), ("died_at", 1e12),
+         ("generation", 1e9), ("waterings", 1e9))
+
+
+def sanitize(raw):
+    """A safe state from whatever was loaded from flash.
+
+    Anything it can't make sense of (wrong types, nonsense numbers, a broken or
+    missing seed, an unknown phase) gives a fresh state, as on a first launch,
+    rather than an error. Fields a newer version added are filled with their
+    defaults, and seeds from older versions are upgraded (see seed.normalize).
+    """
+    try:
+        return _sanitize(raw)
+    except Exception:
+        return new_state()
+
+
+def _sanitize(raw):
+    if not isinstance(raw, dict) or raw.get("phase") not in _PHASES:
+        raise ValueError("unusable state")
+    st = new_state()
+    if raw["phase"] == PHASE_NEW:
+        return st
+    st["phase"] = raw["phase"]
+    for key, hi in _FLOATS:
+        st[key] = float(seedlib.number(raw.get(key, st[key]), 0, hi))
+    for key, hi in _INTS:
+        st[key] = int(seedlib.number(raw.get(key, st[key]), 0, hi))
+    st["cause"] = raw.get("cause") if raw.get("cause") in _CAUSES else None
+    st["seed"] = seedlib.normalize(raw.get("seed"))          # raises if unusable
+    try:
+        st["next_seed"] = None if raw.get("next_seed") is None else seedlib.normalize(raw["next_seed"])
+    except Exception:
+        st["next_seed"] = None                               # a random one is made when needed
+    return st
 
 
 # ---- traits derived from the seed ------------------------------------------
@@ -69,10 +113,17 @@ def _flood_cost(seed):
 
 # ---- actions ---------------------------------------------------------------
 
+def reset(state):
+    """Back to the first-launch state, in place (no plant, no offspring, generation 0)."""
+    state.clear()
+    state.update(new_state())
+    return state
+
+
 def plant(state, seed, now):
     gen = state.get("generation", 0) + 1
     state.update(new_state())
-    state.update(phase=PHASE_GROWING, seed=list(seed), planted_at=now,
+    state.update(phase=PHASE_GROWING, seed=seedlib.normalize(seed), planted_at=now,
                  last_tick=now, water=0.7, generation=gen)
     return state
 

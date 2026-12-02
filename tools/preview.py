@@ -153,7 +153,7 @@ def cmd_screens():
     dead["phase"] = sim.PHASE_DEAD
     dead["cause"] = "age"
     hm = (14, 32)
-    frames = [scene.welcome(hm), scene.seed_planted(sd, hm), scene.growing(st, hm), scene.info(st, hm), scene.dead(dead, hm)]
+    frames = [scene.welcome(hm), scene.seed_planted(sd, hm), scene.growing(st, hm), scene.info(st, hm), scene.confirm_reset(hm), scene.dead(dead, hm)]
     save(sheet([render(o, 2) for o in frames], 2), "screens.png")
 
 
