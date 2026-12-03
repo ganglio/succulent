@@ -46,12 +46,12 @@ and it survives power-off and app updates. It is made to survive them:
 
 ## Anatomy of a plant
 
-How `plant.build()` lays a plant out from its seed. Everything is generated at full size
+How `plant.build()` lays out a plant of the rosette form (the other forms are below). Everything is generated at full size
 and then scaled and revealed as the plant grows (see the life cycle below).
 
 ```mermaid
 flowchart TD
-    seed(["Seed<br/>17 genes + salt"]) --> plant["Plant"]
+    seed(["Seed<br/>18 genes + salt"]) --> plant["Plant"]
 
     plant --> stems["1-4 main stems<br/>genes: branching, height, lean"]
     plant --> flowers["0-6 flowers<br/>genes: flowers, flower_size, petals, flower_shade"]
@@ -78,6 +78,24 @@ flowchart TD
 
 Genes that don't change how a plant looks but how it lives: `thirst` (how fast it uses
 water), `tolerance` (drought and over-watering), `lifespan` and `fade_start`.
+
+### Growth forms
+
+The `form` gene picks one of five forms. Everything else in the seed then shapes that form.
+About a third of plants are rosettes and the rest split evenly. A child is usually the same
+form as its parent, and plants saved before the gene existed stay rosettes.
+
+| Form | Looks like | What the genes do |
+|---|---|---|
+| rosette | stems with leaves along them and a rosette of leaves on every tip | `height` stem length, `branching` stems and sub-branches, `leaves` leaf count, `leaf_len`, `leaf_width` and `leaf_shape` the leaf (from sharp and narrow to a blunt spoon) |
+| paddle | flat pads growing out of the edges of other pads, like a prickly pear; the first pad always splits in two | `height` how many generations of pads, `branching` pads per pad further out (1-2), `leaf_len` pad size, `leaf_width` how round, `leaf_shape` round to egg-shaped |
+| column | a ribbed upright column with up to two arms, like a saguaro | `height`, `leaf_width` thickness, `leaf_shape` straight or a bulging barrel, `leaves` 3, 5 or 7 ribs, `branching` arms (0-2), `lean` tilts the whole plant (up to about 16 degrees) |
+| trailing | strands of pearls rising out of the soil and arching over like a fountain | `branching` strands (3-9), `height` how high they arch, `leaf_len` how far they reach, `leaf_width` bead size, `lean` which way they favour |
+| cluster | a tight clump of plump pebbles with a pale window on top, like living stones | `leaves` how many (4-12), `branching` how spread out, `leaf_len` and `height` pebble size, `leaf_width` how round |
+
+All forms share `spikes` (spines), `leaf_shade` and the flower genes (`flowers`, `flower_size`,
+`petals` from 4 broad petals to 12 narrow ones, `flower_shade`). Whatever a form draws grows in,
+sways when thirsty and bleaches from the outside in like a leaf does.
 
 ### From seed and time to pixels
 
@@ -117,7 +135,6 @@ stops at 100%.
 - [ ] Figure out how to support Blinky
 - [ ] Check the "Gone to seed" title doesn't touch the clock on the real font
 - [ ] Adulthood as part of the seed: make the age of maturity a gene instead of the fixed 65% of life, optionally with its own adult look (more flowers, a visible "mature" state)
-- [ ] More plant variety: a "form" gene for distinct growth types (columnar, paddle, trailing), and stronger visible effects for `leaf_shape` and `petals`
 - [ ] A fake-badge test harness that runs the real `__init__.py` through scripted wake, button and crash scenarios on the desktop (and perhaps the same run on the real MicroPython interpreter)
 
 ### Done
@@ -146,6 +163,7 @@ stops at 100%.
 - [x] ~~Check everything on the real Badger: the per-minute RTC alarm wake, the 10-minute info refresh, button wake handling, the new labels and clock layout on the real font~~
 - [x] ~~Nicer early life: a visible sprout on the first day, and leaves and branches grow in instead of popping in at full size~~
 - [x] ~~Flowers always rise above the plant, including on low plants~~
+- [x] ~~More plant variety: a `form` gene with five growth forms (rosette, paddle, column, trailing, cluster), and clearly visible `leaf_shape` and `petals`~~
 
 ## Develop on the desktop
 
@@ -158,6 +176,8 @@ python3 -m venv .venv && .venv/bin/pip install -r tools/requirements.txt
 .venv/bin/python tools/preview.py screens      # every UI screen
 .venv/bin/python tools/preview.py frames 33    # a whole life every 15 min: PNGs, GIF, contact sheets
 .venv/bin/python tools/preview.py variety      # adult plants: random seeds and one-gene sweeps
+.venv/bin/python tools/preview.py forms        # the five growth forms, six plants each
+.venv/bin/python tools/preview.py formgrowth   # one plant per form: sprout, adult, fading
 .venv/bin/python tools/preview.py early        # the first days of three plants
 .venv/bin/python tools/preview.py lowflowers   # low, flowering plants
 .venv/bin/python tools/make_icon.py            # redraw apps/succulent/icon.png (+ a big preview in out/)

@@ -157,6 +157,111 @@ class GrowthLookTests(unittest.TestCase):
             self.assertLess(biggest, 0.06, "seed %d: a leaf appeared all at once" % n)
 
 
+FORM_CENTRES = (45, 112, 153, 194, 235)           # the middle of each form's band of the `form` gene
+
+
+def a_seed_of_form(form, n=1):
+    sd = a_seed(n)
+    sd["form"] = FORM_CENTRES[form]
+    return sd
+
+
+class FormTests(unittest.TestCase):
+    def test_form_bands_and_distribution(self):
+        for form, centre in enumerate(FORM_CENTRES):
+            self.assertEqual(plant.form_of(dict(a_seed(), form=centre)), form)
+        counts = [0] * 5
+        for n in range(1000):
+            counts[plant.form_of(a_seed(n))] += 1
+        self.assertTrue(all(c > 100 for c in counts), counts)       # every form turns up
+        self.assertEqual(counts.index(max(counts)), plant.ROSETTE)  # rosettes are the commonest
+
+    def test_a_plant_saved_before_the_form_gene_stays_a_rosette(self):
+        old = a_seed()
+        del old["form"]
+        self.assertEqual(seedlib.normalize(old)["form"], 0)
+        self.assertEqual(plant.form_of(seedlib.normalize(old)), plant.ROSETTE)
+        legacy_list = [128] * 16                                    # an early version saved a list
+        self.assertEqual(plant.form_of(seedlib.normalize(legacy_list)), plant.ROSETTE)
+
+    def test_every_form_is_deterministic_grows_and_fits_the_screen(self):
+        for form in range(5):
+            for n in range(25):
+                sd = a_seed_of_form(form, n)
+                self.assertEqual(plant.build(sd, 0.7, 0.1, 0.5, 0.0), plant.build(sd, 0.7, 0.1, 0.5, 0.0))
+                counts = [len(plant.build(sd, s / 10)) for s in range(1, 11)]
+                self.assertEqual(counts, sorted(counts), "form %d seed %d" % (form, n))
+                for op in plant.build(sd, 1.0, 0.0, 1.0, 0.0):
+                    pts = op[1] if op[0] == "poly" else [(op[1], op[2]), (op[3], op[4])]
+                    for x, y in pts:
+                        self.assertTrue(-12 <= x <= plant.W + 12 and y >= -2, (form, n, op[0], x, y))
+
+    def test_every_form_bleaches_completely_and_only_at_the_end(self):
+        for form in range(5):
+            for n in range(10):
+                sd = a_seed_of_form(form, n)
+                fills = lambda fade: [op[2] for op in plant.build(sd, 1.0, 0.0, 0.0, fade) if op[0] == "poly"]
+                self.assertTrue(all(f in (1, 2) for f in fills(0.0)), "form %d seed %d" % (form, n))
+                self.assertTrue(all(f == 3 for f in fills(1.0)), "form %d seed %d" % (form, n))
+
+    def test_every_form_grows_in_smoothly(self):
+        def leaf_area(sd, size):
+            def area(p):
+                return abs(sum(p[i][0] * p[(i + 1) % len(p)][1] - p[(i + 1) % len(p)][0] * p[i][1]
+                               for i in range(len(p)))) / 2
+            ops = plant.build(sd, size, 0.0, 0.0, 0.0)
+            return sum(area(op[1]) for op in ops if op[0] == "poly" and op[3] == 0 and len(op[1]) >= 6) / (size * size)
+
+        for form in range(5):
+            for n in range(4):
+                sd = a_seed_of_form(form, n)
+                full = leaf_area(sd, 1.0)
+                prev, size, biggest = leaf_area(sd, 0.2), 0.2, 0.0
+                while size < 1.0:
+                    size += 0.01
+                    now = leaf_area(sd, size)
+                    biggest = max(biggest, (now - prev) / full)
+                    prev = now
+                self.assertLess(biggest, 0.12, "form %d seed %d: something appeared all at once" % (form, n))
+
+    def test_flowers_point_up_in_every_form(self):
+        for form in range(5):
+            for n in range(40):
+                sd = a_seed_of_form(form, n)
+                plain = plant.build(sd, 1.0, 0.0, 0.0, 0.0)
+                for op in plant.build(sd, 1.0, 0.0, 1.0, 0.0):
+                    if op[0] == "line" and op not in plain:
+                        self.assertLess(op[4], op[2], "form %d seed %d" % (form, n))
+
+    def test_columns_lean_with_the_lean_gene(self):
+        def top_x(lean):
+            sd = dict(a_seed_of_form(plant.COLUMN), branching=0, flowers=0, lean=lean)     # no arms, no flowers
+            pts = [p for op in plant.build(sd, 1.0, 0.0, 0.0, 0.0) if op[0] == "poly" for p in op[1]]
+            return min(pts, key=lambda p: p[1])[0]                                          # the highest point
+        self.assertGreater(top_x(255) - top_x(0), 8)
+        self.assertAlmostEqual(top_x(128), plant.BASE_X, delta=2)
+
+    def test_paddles_always_branch_instead_of_forming_a_chain(self):
+        for n in range(60):
+            sd = a_seed_of_form(plant.PADDLE, n)
+            pads = [op for op in plant.build(sd, 1.0, 0.0, 0.0, 0.0) if op[0] == "poly"]
+            self.assertGreaterEqual(len(pads), 3, "seed %d" % n)
+
+    def test_clusters_are_not_tiny(self):
+        heights = []
+        for n in range(60):
+            ops = plant.build(a_seed_of_form(plant.CLUSTER, n), 1.0, 0.0, 0.0, 0.0)
+            heights.append(plant.GROUND_Y - min(p[1] for op in ops if op[0] == "poly" for p in op[1]))
+        heights.sort()
+        self.assertGreater(heights[len(heights) // 2], 36)
+
+    def test_the_form_gene_survives_mutation_mostly(self):
+        sd = a_seed_of_form(plant.COLUMN)
+        same = sum(1 for n in range(200)
+                   if plant.form_of(seedlib.mutate(sd, rand=random.Random(n).random)) == plant.COLUMN)
+        self.assertGreater(same, 130)                   # a child usually looks like its parent
+
+
 class SimTests(unittest.TestCase):
     def test_average_life_is_about_a_week(self):
         lives = []

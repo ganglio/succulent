@@ -29,6 +29,7 @@ GENES = (
     "tolerance",     # how well it survives drought / over-watering
     "lifespan",      # shorter .. longer lived (around a week on average)
     "fade_start",    # when it starts to bleach: 75% .. 90% of its life
+    "form",          # growth form: rosette, paddle, column, trailing, cluster (see plant.form_of)
 )
 
 N_GENES = len(GENES)
@@ -36,7 +37,8 @@ N_GENES = len(GENES)
 # What a saved seed gets for a gene it doesn't have yet (e.g. one added by an
 # app update). An average plant trait, unless listed here.
 DEFAULT_GENE = 128
-GENE_DEFAULTS = {}
+# A plant saved before the `form` gene existed was a rosette, so it stays one.
+GENE_DEFAULTS = {"form": 0}
 
 SALT_MAX = 0x3FFFFFFF        # 30 bits: a small int on every MicroPython build
 
