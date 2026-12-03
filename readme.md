@@ -93,7 +93,7 @@ flowchart LR
 
 | Input | Driven by | Effect on the drawing |
 |---|---|---|
-| `size` | growth hours (stall when thirsty) | scales the whole plant; leaves and stems appear as it passes their threshold |
+| `size` | growth hours (stall when thirsty), through the growth curve | scales the whole plant; each leaf and sub-branch grows in over a short stretch once `size` passes its threshold |
 | `droop` | low water | every leaf sags outward and down |
 | `bloom` | share of life spent | flowers open one by one |
 | `fade` | share of life spent, after `fade_start` | leaves sag and bleach to white from the outside in, flowers drop; fully white at death |
@@ -101,9 +101,11 @@ flowchart LR
 ## Life cycle
 
 Growth is driven by growth hours, which stall when the water is below 25%. The plant
-reaches full size at 65% of its lifespan (`FULL_SIZE_AT` in `sim.py`) and stays that
-size until it starts to fade, at 75-90% of its lifespan depending on the seed
-(`fade_start` gene). Leaves then sag and bleach to white from the outside in, and the
+reaches full size at 65% of its lifespan (`FULL_SIZE_AT` in `sim.py`), along a curve that
+is half straight line and half smoothstep (`growth_curve`), so it is already a small
+sprout on day one and eases into its full size. Each leaf grows in over a short stretch
+of growth instead of appearing at full size. It stays that size until it starts to fade,
+at 75-90% of its lifespan depending on the seed (`fade_start` gene). Leaves then sag and bleach to white from the outside in, and the
 plant dies when the last one is white. There is no separate "adult" stage: size just
 stops at 100%.
 
@@ -113,11 +115,8 @@ stops at 100%.
 
 - [ ] Support plant colors for Tufty
 - [ ] Figure out how to support Blinky
-- [ ] Check everything on the real Badger: the per-minute RTC alarm wake, the 10-minute info refresh, button wake handling, the new labels and clock layout on the real font
 - [ ] Check the "Gone to seed" title doesn't touch the clock on the real font
 - [ ] Adulthood as part of the seed: make the age of maturity a gene instead of the fixed 65% of life, optionally with its own adult look (more flowers, a visible "mature" state)
-- [ ] Nicer early life: a visible sprout on day 1 (today it is a speck for about two days), and leaves that fade in as they grow instead of popping in at full size
-- [ ] Flowers on low plants: on short rosettes they stick out sideways at ground level instead of rising above the plant
 - [ ] More plant variety: a "form" gene for distinct growth types (columnar, paddle, trailing), and stronger visible effects for `leaf_shape` and `petals`
 - [ ] A fake-badge test harness that runs the real `__init__.py` through scripted wake, button and crash scenarios on the desktop (and perhaps the same run on the real MicroPython interpreter)
 
@@ -144,6 +143,9 @@ stops at 100%.
 - [x] ~~Launcher icon redrawn in the screen's four shades~~
 - [x] ~~Desktop tools: preview renders, life-cycle frames and GIF, plant variety sheets, and unit tests~~
 - [x] ~~Readme with plant anatomy diagrams and install steps~~
+- [x] ~~Check everything on the real Badger: the per-minute RTC alarm wake, the 10-minute info refresh, button wake handling, the new labels and clock layout on the real font~~
+- [x] ~~Nicer early life: a visible sprout on the first day, and leaves and branches grow in instead of popping in at full size~~
+- [x] ~~Flowers always rise above the plant, including on low plants~~
 
 ## Develop on the desktop
 
@@ -156,6 +158,8 @@ python3 -m venv .venv && .venv/bin/pip install -r tools/requirements.txt
 .venv/bin/python tools/preview.py screens      # every UI screen
 .venv/bin/python tools/preview.py frames 33    # a whole life every 15 min: PNGs, GIF, contact sheets
 .venv/bin/python tools/preview.py variety      # adult plants: random seeds and one-gene sweeps
+.venv/bin/python tools/preview.py early        # the first days of three plants
+.venv/bin/python tools/preview.py lowflowers   # low, flowering plants
 .venv/bin/python tools/make_icon.py            # redraw apps/succulent/icon.png (+ a big preview in out/)
 ```
 

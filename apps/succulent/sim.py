@@ -228,6 +228,15 @@ def _die(state, now):
 
 # ---- how it looks ----------------------------------------------------------
 
+def growth_curve(x):
+    """Share of full size (0..1) after `x` (0..1) of the growth needed to mature.
+
+    Half straight line, half smoothstep: a plant that is already a visible
+    sprout on its first day (a plain smoothstep leaves it a speck for two), and
+    still eases gently into its full size."""
+    return 0.5 * x + 0.5 * x * x * (3 - 2 * x)
+
+
 def _clamp01(x):
     return 0.0 if x < 0.0 else 1.0 if x > 1.0 else x
 
@@ -237,7 +246,7 @@ def view(state):
     sd = state["seed"]
     life = lifespan_h(sd)
     x = _clamp01(state["bio_h"] / (FULL_SIZE_AT * life))
-    size = x * x * (3 - 2 * x)
+    size = growth_curve(x)
     spent = (state["age_h"] + state["dry_h"] * _drought_cost(sd) + state["drown_h"]) / life
     droop_water = _clamp01((0.2 - state["water"]) / 0.2)
     dead = state["phase"] == PHASE_DEAD

@@ -26,6 +26,7 @@ MAX_H = 118             # tallest a plant may get, px above the soil
 MAX_HALF_W = 120        # widest half-extent a plant may get, px
 
 _DEG = math.pi / 180.0
+GROW_IN = 0.12          # how much growth (in `size` units) a new leaf or branch takes to reach full size
 
 
 def _clamp01(x):
@@ -138,7 +139,9 @@ def build(seed, size, droop=0.0, bloom=0.0, fade=0.0):
             angs.append(a)
         items.append(("stem", start, pts, 3.4 - depth * 1.2))
 
-        # leaves along the stem
+        # leaves along the stem. A sub-branch's stem grows in first (GROW_IN), so
+        # its leaves wait for it instead of hanging in the air.
+        lead = GROW_IN if start > 0 else 0.0
         n = 3 + int(n_leaves_g * (8 if depth == 0 else 4))
         if length < 10:
             n = 0
@@ -151,7 +154,7 @@ def build(seed, size, droop=0.0, bloom=0.0, fade=0.0):
             side = 1 if i % 2 == 0 else -1
             spread = (25 + 40 * (1 - t) + rng.span(-8, 8)) * _DEG
             ln = leaf_len * (1.0 - 0.45 * t) * rng.span(0.85, 1.15)
-            th = start + (0.92 - start) * (i / n) * 0.8
+            th = start + lead + (0.92 - start - lead) * (i / n) * 0.8
             add_leaf(th, lx, ly, angs[seg] + side * spread, ln, base_fill if i % 3 else alt_fill)
 
         # sub-branches
@@ -178,7 +181,7 @@ def build(seed, size, droop=0.0, bloom=0.0, fade=0.0):
                 frac = (j + 0.5) / cnt * 2 - 1
                 a = ta + frac * spread + rng.span(-6, 6) * _DEG
                 ln = leaf_len * (1.0 - 0.15 * r) * rng.span(0.9, 1.1)
-                th = start + (0.92 - start) * (0.25 + 0.75 * (j_all / total))
+                th = start + lead + (0.92 - start - lead) * (0.25 + 0.75 * (j_all / total))
                 add_leaf(th, tx, ty, a, ln, base_fill if r % 2 == 0 else alt_fill)
                 j_all += 1
 
@@ -200,7 +203,12 @@ def build(seed, size, droop=0.0, bloom=0.0, fade=0.0):
     fl_fill = 3 if g("flower_shade") < 0.5 else 2
     for k in range(n_fl):
         tx, ty, ta = tips[k % len(tips)]
-        a = ta + rng.span(-25, 25) * _DEG + (k // len(tips)) * 30 * _DEG * (1 if k % 2 else -1)
+        # Lean a little with the branch but always grow upwards: on a low or
+        # sideways branch the stalk used to point along the ground. Extra
+        # flowers on the same tip fan out either side of vertical.
+        lean_deg = max(-40.0, min(40.0, ta / _DEG * 0.35))
+        fan = (k // len(tips)) * 12 * (1 if k % 2 else -1)
+        a = max(-70.0, min(70.0, lean_deg + rng.span(-25, 25) + fan)) * _DEG
         slen = leaf_len * 0.8 + 6 + rng.f() * 22
         ex, ey = tx + math.sin(a) * slen, ty + math.cos(a) * slen
         th = 0.1 + 0.8 * (k / max(1, n_fl))
@@ -236,6 +244,10 @@ def build(seed, size, droop=0.0, bloom=0.0, fade=0.0):
             if it[1] > vis:
                 continue
             pts, w = it[2], max(1.0, it[3] * s)
+            if it[1] > 0:                      # a sub-branch: grow out from its base
+                k = _clamp01((vis - it[1]) / GROW_IN)
+                bx, by = pts[0]
+                pts = [(bx + (x - bx) * k, by + (y - by) * k) for x, y in pts]
             for a, b in zip(pts, pts[1:]):
                 (x1, y1), (x2, y2) = T(*a), T(*b)
                 ops.append(("line", x1, y1, x2, y2, w, stem_fill))
@@ -262,6 +274,13 @@ def build(seed, size, droop=0.0, bloom=0.0, fade=0.0):
         if it[1] > vis:
             continue
         _, th, poly, fill, sp, ang = it[:6]
+        # A leaf grows to full size over GROW_IN once its turn comes, quickly at
+        # first (square root), instead of appearing full size.
+        grow = math.sqrt(_clamp01((vis - th) / GROW_IN))
+        if grow < 0.15:
+            continue
+        if grow < 1.0:
+            poly, sp = _scale_leaf(poly, sp, grow)
         # p: this leaf's dying progress, 0 (healthy) .. 1 (white and limp).
         # Order 0 = outermost; every leaf has p == 1 by the time fade == 1.
         p = _clamp01((fade - order * 0.8) / 0.2) if fade > 0.0 else 0.0
@@ -289,6 +308,14 @@ def build(seed, size, droop=0.0, bloom=0.0, fade=0.0):
             ops.append(("poly", [T(*p) for p in _star(ex, ey, a, n_pet, r, r * 0.5)], fill, 0))
             ops.append(("poly", [T(*p) for p in _ring(ex, ey, r * 0.28)], 0, None))
     return ops
+
+
+def _scale_leaf(poly, sp, k):
+    """A leaf (and its spikes) scaled by `k` about its base point."""
+    bx, by = poly[0]
+    return ([(bx + (x - bx) * k, by + (y - by) * k) for x, y in poly],
+            [(bx + (a - bx) * k, by + (b - by) * k, bx + (c - bx) * k, by + (d - by) * k)
+             for a, b, c, d in sp])
 
 
 def _rotate_leaf(poly, sp, delta):

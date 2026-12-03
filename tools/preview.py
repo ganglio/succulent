@@ -5,6 +5,8 @@
     python tools/preview.py life [SEED_NO]     one simulated life, one frame a day
     python tools/preview.py frames [SEED_NO]   one life every 15 min: PNG per frame, GIF, contact sheets
     python tools/preview.py variety            adult plants: random seeds, then one-gene sweeps
+    python tools/preview.py early [TAG]        the first days of three plants (TAG names the PNG)
+    python tools/preview.py lowflowers [TAG]   low, flowering plants (TAG names the PNG)
     python tools/preview.py screens            every UI screen
 
 SEED_NO makes the random seed reproducible. PNGs go to ./out/.
@@ -183,6 +185,37 @@ def cmd_variety(count=24, rng_seed=7):
         save(sheet(frames, len(values), zoom=1), "variety_sweep_%s.png" % sheet_name)
 
 
+def cmd_early(tag="", seeds=(11, 22, 33), hours=(3, 12, 24, 36, 48, 72, 96)):
+    """The first days of a few plants, as the app would draw them (a keeper waters them)."""
+    frames = []
+    for n in seeds:
+        sd = seedlib.random_seed(random.Random(n).random)
+        st = sim.plant(sim.new_state(), sd, 0)
+        t = 0
+        for h in hours:
+            while t < h * 3600:
+                t += 900
+                sim.tick(st, t)
+                if st["water"] < 0.35:
+                    sim.water(st, t)
+            v = sim.view(st)
+            ops = plant.build(sd, v["size"], v["droop"], v["bloom"], v["fade"]) + scene._soil()
+            frames.append(labeled(render(ops, 1), "seed %d, hour %d (size %.2f)" % (n, h, v["size"])))
+    save(sheet(frames, len(hours), zoom=1), "early%s.png" % (("_" + tag) if tag else ""))
+
+
+def cmd_lowflowers(tag="", count=12):
+    """Random plants that are low and flower a lot: where the flowers used to go wrong."""
+    rnd = random.Random(5)
+    picks = []
+    while len(picks) < count:
+        sd = seedlib.random_seed(rnd.random)
+        if sd["height"] < 70 and sd["flowers"] > 150:
+            picks.append(sd)
+    save(sheet([labeled(render(full(sd), 1), "#%d" % (i + 1)) for i, sd in enumerate(picks)], 4, zoom=1),
+         "lowflowers%s.png" % (("_" + tag) if tag else ""))
+
+
 def cmd_screens():
     sd = seedlib.random_seed(random.Random(7).random)
     st = sim.plant(sim.new_state(), sd, 0)
@@ -198,7 +231,9 @@ def cmd_screens():
 
 if __name__ == "__main__":
     cmd, args = (sys.argv[1] if len(sys.argv) > 1 else "gallery"), sys.argv[2:]
-    n = int(args[0]) if args else None
+    n = int(args[0]) if args and args[0].isdigit() else None
     {"gallery": lambda: cmd_gallery(n or 12, 1), "growth": lambda: cmd_growth(n),
      "life": lambda: cmd_life(n), "frames": lambda: cmd_frames(n if args else 33), "variety": cmd_variety,
+     "early": lambda: cmd_early(args[0] if args else ""),
+     "lowflowers": lambda: cmd_lowflowers(args[0] if args else ""),
      "screens": cmd_screens}[cmd]()

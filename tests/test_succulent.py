@@ -119,6 +119,44 @@ class PlantTests(unittest.TestCase):
         self.assertTrue(0 < white[5] < white[10], white)
 
 
+class GrowthLookTests(unittest.TestCase):
+    def test_growth_curve_starts_visibly_and_ends_at_full_size(self):
+        c = sim.growth_curve
+        self.assertEqual(c(0.0), 0.0)
+        self.assertEqual(c(1.0), 1.0)
+        self.assertGreater(c(0.2), 0.12)               # a sprout after the first fifth of growth
+        steps = [c(i / 100) for i in range(101)]
+        self.assertEqual(steps, sorted(steps))          # never shrinks
+
+    def test_flower_stalks_always_point_up(self):
+        for n in range(150):
+            sd = a_seed(n)
+            plain = plant.build(sd, 1.0, 0.0, 0.0, 0.0)
+            in_bloom = plant.build(sd, 1.0, 0.0, 1.0, 0.0)
+            stalks = [op for op in in_bloom if op[0] == "line" and op not in plain]
+            for _, x1, y1, x2, y2, _w, _sh in stalks:
+                self.assertLess(y2, y1, "seed %d: a flower stalk points down or sideways" % n)   # screen y grows downwards
+
+    def test_leaves_grow_in_instead_of_popping_in(self):
+        def leaf_area(sd, size):
+            def area(p):
+                return abs(sum(p[i][0] * p[(i + 1) % len(p)][1] - p[(i + 1) % len(p)][0] * p[i][1]
+                               for i in range(len(p)))) / 2
+            ops = plant.build(sd, size, 0.0, 0.0, 0.0)
+            return sum(area(op[1]) for op in ops if op[0] == "poly" and op[3] == 0 and len(op[1]) >= 10) / (size * size)
+
+        for n in range(6):
+            sd = a_seed(n)
+            full = leaf_area(sd, 1.0)
+            prev, size, biggest = leaf_area(sd, 0.2), 0.2, 0.0
+            while size < 1.0:
+                size += 0.01
+                now = leaf_area(sd, size)
+                biggest = max(biggest, (now - prev) / full)
+                prev = now
+            self.assertLess(biggest, 0.06, "seed %d: a leaf appeared all at once" % n)
+
+
 class SimTests(unittest.TestCase):
     def test_average_life_is_about_a_week(self):
         lives = []
