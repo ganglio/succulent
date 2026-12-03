@@ -8,7 +8,7 @@ exactly, and nothing depends on `random`). The PRNG is always consumed in the
 same order whatever `size` is, so a plant at 40% is the same plant as at 100%,
 just smaller and with fewer leaves: growth is smooth and never reshuffles.
 
-A plant has one of five growth forms, chosen by the `form` gene (form_of):
+A plant has one of five growth forms, chosen by the seed's `form` (a name, see seed.FORMS):
 
     rosette   stems with leaves along them and a rosette of leaves on every tip
     paddle    flat pads growing out of the edges of other pads, like a prickly pear
@@ -25,7 +25,7 @@ Badger's e-ink screen can show, and screen pixel coordinates (y down):
 
 import math
 
-from seed import gene
+from seed import FORMS, gene
 
 W, H = 264, 176
 GROUND_Y = 158          # top of the soil
@@ -38,13 +38,13 @@ GROW_IN = 0.12          # how much growth (in `size` units) a new leaf or branch
 
 
 ROSETTE, PADDLE, COLUMN, TRAILING, CLUSTER = range(5)
-FORM_NAMES = ("rosette", "paddle", "column", "trailing", "cluster")
+FORM_NAMES = FORMS
 
 
 def form_of(seed):
-    """The growth form: roughly a third rosettes, the rest split evenly."""
-    v = seed["form"]
-    return ROSETTE if v < 92 else PADDLE if v < 133 else COLUMN if v < 174 else TRAILING if v < 215 else CLUSTER
+    """The growth form's number (ROSETTE..CLUSTER) from the seed's `form` name."""
+    f = seed.get("form")
+    return FORMS.index(f) if f in FORMS else ROSETTE
 
 
 def _clamp01(x):

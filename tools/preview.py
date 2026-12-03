@@ -177,7 +177,7 @@ def cmd_variety(count=24, rng_seed=7):
 
     # sweeps: everything average and a fixed layout, one gene from 0 to 255
     base = {name: 128 for name in seedlib.GENES}
-    base.update(flowers=170, form=0, salt=123456789 & seedlib.SALT_MAX)       # form 0: a rosette
+    base.update(flowers=170, form="rosette", salt=123456789 & seedlib.SALT_MAX)       # form 0: a rosette
     values = (0, 64, 128, 192, 255)
     for sheet_name, genes in SWEEPS.items():
         frames = []
@@ -192,10 +192,10 @@ def cmd_forms(tag="", per_form=6):
     """One row per growth form; everything but the form gene is random."""
     rnd = random.Random(21)
     frames = []
-    for form, centre in enumerate((45, 112, 153, 194, 235)):          # the middle of each form's band
+    for form in range(5):
         for i in range(per_form):
             sd = seedlib.random_seed(rnd.random)
-            sd["form"] = centre
+            sd["form"] = plant.FORM_NAMES[form]
             assert plant.form_of(sd) == form
             frames.append(labeled(render(full(sd), 1), "%s #%d" % (plant.FORM_NAMES[form], i + 1)))
     save(sheet(frames, per_form, zoom=1), "forms%s.png" % (("_" + tag) if tag else ""))
@@ -206,9 +206,9 @@ def cmd_formgrowth(tag=""):
     rnd = random.Random(4)
     steps = ((0.08, 0, 0), (0.25, 0, 0), (0.5, 0, 0), (0.8, 0, 0), (1.0, 0, 0), (1.0, 0.5, 0), (1.0, 1.0, 0))
     frames = []
-    for form, centre in enumerate((45, 112, 153, 194, 235)):
+    for form in range(5):
         sd = seedlib.random_seed(rnd.random)
-        sd["form"], sd["flowers"] = centre, 200
+        sd["form"], sd["flowers"] = plant.FORM_NAMES[form], 200
         for size, fade, _ in steps:
             frames.append(labeled(render(plant.build(sd, size, 0.0, 1.0 if fade == 0 else 0.0, fade) + scene._soil(), 1),
                                   "%s  size %.2f  fade %.1f" % (plant.FORM_NAMES[form], size, fade)))
@@ -249,7 +249,7 @@ def cmd_lowflowers(tag="", count=12):
 def cmd_infopages():
     """Every page of the info screen, for a plant a few days old."""
     sd = seedlib.random_seed(random.Random(8).random)
-    sd.update(form=153, branching=200, height=170, lean=190)
+    sd.update(form="column", branching=200, height=170, lean=190)
     st = sim.plant(sim.new_state(), sd, 0)
     t = 0
     while t < 3 * 86400:

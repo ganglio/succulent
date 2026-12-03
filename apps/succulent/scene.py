@@ -125,9 +125,10 @@ _ROW_Y, _ROW_H, _PER_PAGE = 44, 14, 7
 
 def _gene_row(sd, name):
     """(label, number, bar, note): `bar` draws a 0-255 bar; `note` is text set where the
-    bar would be. The form is a category, not a quantity, so it gets its name there."""
+    bar would be. The form is a category, not a quantity: it has no number and no bar,
+    only its name there."""
     if name == "form":
-        return (name, "%d" % sd[name], None, FORM_NAMES[form_of(sd)])
+        return (name, "", None, FORM_NAMES[form_of(sd)])
     return (name, "%d" % sd[name], sd[name], None)
 
 
@@ -178,7 +179,8 @@ def info(state, hm=None, page=None):
     for i, (label, text, bar, note) in enumerate(rows):
         y = _ROW_Y + i * _ROW_H
         ops.append(_text(label, 10, y, 1, BLACK, "l"))
-        ops.append(_text(text, W - 12, y, 1, BLACK, "r"))
+        if text:
+            ops.append(_text(text, W - 12, y, 1, BLACK, "r"))
         if note is not None:                                      # e.g. the form's name, lined up with the bars
             ops.append(_text(note, x0, y, 1, BLACK, "l"))
         if bar is not None:                                       # a small bar for the gene's 0-255 value

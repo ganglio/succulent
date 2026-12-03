@@ -33,7 +33,10 @@ and it survives power-off and app updates. It is made to survive them:
 - Genes are stored by name, so an update can add or remove genes. A saved seed missing a
   gene gets a default for it, unknown ones are dropped, and the plant's layout comes from
   the stored `salt`, not from the gene list, so existing plants keep their shape.
-- Seeds saved by early versions as a plain list are upgraded on load.
+- Seeds saved by early versions as a plain list are upgraded on load, and so is a form
+  saved as a 0-255 number (it becomes the name of the form that number stood for). A seed
+  with no form at all, from before forms existed, is a rosette, and a form name this version
+  doesn't know (from a newer one) also becomes a rosette.
 - Fields a newer version added get their defaults; out-of-range numbers are clamped.
 - Anything unusable (wrong types, a broken seed, an unknown phase, an unreadable file)
   resets to a first launch instead of crashing.
@@ -51,7 +54,7 @@ and then scaled and revealed as the plant grows (see the life cycle below).
 
 ```mermaid
 flowchart TD
-    seed(["Seed<br/>18 genes + salt"]) --> plant["Plant"]
+    seed(["Seed<br/>17 genes + form + salt"]) --> plant["Plant"]
 
     plant --> stems["1-4 main stems<br/>genes: branching, height, lean"]
     plant --> flowers["0-6 flowers<br/>genes: flowers, flower_size, petals, flower_shade"]
@@ -81,9 +84,11 @@ water), `tolerance` (drought and over-watering), `lifespan` and `fade_start`.
 
 ### Growth forms
 
-The `form` gene picks one of five forms. Everything else in the seed then shapes that form.
-About a third of plants are rosettes and the rest split evenly. A child is usually the same
-form as its parent, and plants saved before the gene existed stay rosettes.
+A seed's `form` picks one of five forms, and everything else in the seed then shapes that
+form. The form is a category, not a quantity, so it is stored by name (`"column"`), apart
+from the 17 genes that are numbers from 0 to 255. About a third of new plants are rosettes
+and the rest split evenly. A child keeps its parent's form about nine times in ten;
+otherwise it gets a random one of the five (`FORM_CHANGE` in `seed.py`).
 
 | Form | Looks like | What the genes do |
 |---|---|---|
@@ -165,6 +170,7 @@ stops at 100%.
 - [x] ~~Flowers always rise above the plant, including on low plants~~
 - [x] ~~More plant variety: a `form` gene with five growth forms (rosette, paddle, column, trailing, cluster), and clearly visible `leaf_shape` and `petals`~~
 - [x] ~~Info screen in pages (UP / DOWN, with dots for the current page): the plant's numbers, then every gene grouped as shape, leaves, flowers and life~~
+- [x] ~~The growth form stored as a category (by name) instead of a 0-255 number: a child keeps its parent's form about nine times in ten and otherwise gets a random one of the five; saved numeric forms are converted, so existing plants keep their form~~
 
 ## Develop on the desktop
 

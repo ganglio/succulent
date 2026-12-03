@@ -49,7 +49,7 @@ class SeedTests(unittest.TestCase):
 
     def test_seed_is_a_dict_of_named_genes_plus_salt(self):
         sd = a_seed()
-        self.assertEqual(set(sd), set(seedlib.GENES) | {"salt"})
+        self.assertEqual(set(sd), set(seedlib.GENES) | {"form", "salt"})
 
     def test_normalize_fills_missing_genes_and_drops_unknown_ones(self):
         sd = a_seed()
@@ -157,32 +157,54 @@ class GrowthLookTests(unittest.TestCase):
             self.assertLess(biggest, 0.06, "seed %d: a leaf appeared all at once" % n)
 
 
-FORM_CENTRES = (45, 112, 153, 194, 235)           # the middle of each form's band of the `form` gene
+LEGACY_FORM_VALUES = (45, 112, 153, 194, 235)      # old saves held the form as 0-255; one value inside each form's band
 
 
 def a_seed_of_form(form, n=1):
     sd = a_seed(n)
-    sd["form"] = FORM_CENTRES[form]
+    sd["form"] = plant.FORM_NAMES[form]
     return sd
 
 
 class FormTests(unittest.TestCase):
-    def test_form_bands_and_distribution(self):
-        for form, centre in enumerate(FORM_CENTRES):
-            self.assertEqual(plant.form_of(dict(a_seed(), form=centre)), form)
+    def test_the_form_is_a_name_and_the_five_forms_are_all_reachable(self):
+        self.assertEqual(seedlib.FORMS, ("rosette", "paddle", "column", "trailing", "cluster"))
+        for form, name in enumerate(seedlib.FORMS):
+            self.assertEqual(plant.form_of(dict(a_seed(), form=name)), form)
         counts = [0] * 5
         for n in range(1000):
-            counts[plant.form_of(a_seed(n))] += 1
+            sd = a_seed(n)
+            self.assertIn(sd["form"], seedlib.FORMS)
+            counts[plant.form_of(sd)] += 1
         self.assertTrue(all(c > 100 for c in counts), counts)       # every form turns up
         self.assertEqual(counts.index(max(counts)), plant.ROSETTE)  # rosettes are the commonest
 
-    def test_a_plant_saved_before_the_form_gene_stays_a_rosette(self):
+    def test_a_form_saved_as_a_number_is_converted_to_its_name(self):
+        for name, value in zip(seedlib.FORMS, LEGACY_FORM_VALUES):
+            self.assertEqual(seedlib.normalize(dict(a_seed(), form=value))["form"], name)
+        self.assertEqual(seedlib.normalize(dict(a_seed(), form=91))["form"], "rosette")      # the band edges
+        self.assertEqual(seedlib.normalize(dict(a_seed(), form=92))["form"], "paddle")
+        self.assertEqual(seedlib.normalize(dict(a_seed(), form=255))["form"], "cluster")
+        genes = [128] * seedlib.N_GENES                                                   # an early list seed, form last
+        self.assertEqual(seedlib.normalize(genes + [153])["form"], "column")
+
+    def test_a_plant_saved_before_forms_existed_stays_a_rosette(self):
         old = a_seed()
         del old["form"]
-        self.assertEqual(seedlib.normalize(old)["form"], 0)
+        self.assertEqual(seedlib.normalize(old)["form"], "rosette")
         self.assertEqual(plant.form_of(seedlib.normalize(old)), plant.ROSETTE)
-        legacy_list = [128] * 16                                    # an early version saved a list
-        self.assertEqual(plant.form_of(seedlib.normalize(legacy_list)), plant.ROSETTE)
+        self.assertEqual(plant.form_of(seedlib.normalize([128] * 16)), plant.ROSETTE)     # an early list seed
+
+    def test_an_unknown_form_name_becomes_a_rosette_and_junk_is_rejected(self):
+        self.assertEqual(seedlib.normalize(dict(a_seed(), form="liana"))["form"], "rosette")   # a newer version's form
+        for bad in (None, True, [], ["column"], float("nan"), {"form": 1}):
+            with self.assertRaises(ValueError, msg=repr(bad)):
+                seedlib.normalize(dict(a_seed(), form=bad))
+
+    def test_a_good_seed_with_a_named_form_is_left_unchanged(self):
+        sd = a_seed_of_form(plant.TRAILING)
+        self.assertTrue(seedlib.is_valid(sd))
+        self.assertEqual(seedlib.normalize(sd), sd)
 
     def test_every_form_is_deterministic_grows_and_fits_the_screen(self):
         for form in range(5):
@@ -255,11 +277,19 @@ class FormTests(unittest.TestCase):
         heights.sort()
         self.assertGreater(heights[len(heights) // 2], 36)
 
-    def test_the_form_gene_survives_mutation_mostly(self):
-        sd = a_seed_of_form(plant.COLUMN)
-        same = sum(1 for n in range(200)
-                   if plant.form_of(seedlib.mutate(sd, rand=random.Random(n).random)) == plant.COLUMN)
-        self.assertGreater(same, 130)                   # a child usually looks like its parent
+    def test_a_child_keeps_the_parents_form_most_of_the_time_and_otherwise_gets_any_form(self):
+        for form in range(5):
+            parent = a_seed_of_form(form)
+            kids = [seedlib.mutate(parent, rand=random.Random(n).random)["form"] for n in range(400)]
+            kept = sum(1 for k in kids if k == parent["form"])
+            self.assertGreater(kept, 340, seedlib.FORMS[form])           # about 90% look like their parent
+            self.assertLess(kept, 400, seedlib.FORMS[form])              # but forms do change
+            self.assertTrue(all(k in seedlib.FORMS for k in kids))
+        parent = a_seed_of_form(plant.COLUMN)
+        every = {seedlib.mutate(parent, rand=random.Random(n).random, form_change=1.0)["form"] for n in range(300)}
+        self.assertEqual(every, set(seedlib.FORMS))                       # any of the five can come up
+        never = {seedlib.mutate(parent, rand=random.Random(n).random, form_change=0.0)["form"] for n in range(300)}
+        self.assertEqual(never, {"column"})
 
 
 class SimTests(unittest.TestCase):
@@ -422,6 +452,19 @@ class SanitizeTests(unittest.TestCase):
         del st["view"]                                       # saved by an older version
         self.assertEqual(sim.sanitize(dict(st))["view"], "growing")
 
+    def test_a_state_saved_with_the_form_as_a_number_loads_with_its_form_name_and_keeps_running(self):
+        import json
+        st = grown(a_seed_of_form(plant.COLUMN), 30)
+        saved = json.loads(json.dumps(st))
+        saved["seed"]["form"] = 153                           # as the previous version saved it
+        out = sim.sanitize(saved)
+        self.assertEqual(out["phase"], sim.PHASE_GROWING)
+        self.assertEqual(out["seed"]["form"], "column")
+        sim.tick(out, out["last_tick"] + 6 * H)
+        scene.growing(out, (9, 0))
+        scene.info(out)
+        self.assertEqual(sim.sanitize(json.loads(json.dumps(out))), out)      # and it round-trips as a name
+
     def test_fields_added_by_a_newer_version_get_defaults(self):
         old = grown(a_seed(), 30)
         del old["waterings"], old["died_at"]
@@ -485,7 +528,7 @@ class InfoPageTests(unittest.TestCase):
     def test_every_gene_is_listed_exactly_once_across_the_pages(self):
         st = self.state()
         labels = [label for _title, rows in scene.info_pages(st) for label, _text, _bar, _note in rows]
-        for name in seedlib.GENES:
+        for name in seedlib.GENES + ("form",):
             self.assertEqual(labels.count(name), 1, name)
         self.assertEqual(labels.count("layout salt"), 1)
 
@@ -551,13 +594,13 @@ class InfoPageTests(unittest.TestCase):
         st["page"] = "second"
         self.assertEqual(sim.sanitize(dict(st)), sim.new_state())   # nonsense: start over
 
-    def test_the_form_shows_its_name_where_the_bars_are_and_a_plain_number(self):
+    def test_the_form_shows_only_its_name_where_the_bars_are(self):
         for form in range(5):
             st = self.state(form)
             row = [r for r in scene.info_pages(st)[1][1] if r[0] == "form"][0]
             label, number, bar, note = row
             self.assertEqual(note, plant.FORM_NAMES[form])
-            self.assertEqual(number, str(FORM_CENTRES[form]))        # just the number, no brackets
+            self.assertEqual(number, "")                              # a category: no number
             self.assertIsNone(bar)
             ops = scene.info(st, page=1)
             texts = {(op[1], op[2], op[6]) for op in ops if op[0] == "text"}
