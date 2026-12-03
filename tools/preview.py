@@ -7,6 +7,7 @@
     python tools/preview.py variety            adult plants: random seeds, then one-gene sweeps
     python tools/preview.py forms [TAG]        the five growth forms, six plants each (TAG names the PNG)
     python tools/preview.py formgrowth [TAG]   one plant per form: sprout, adult, fading
+    python tools/preview.py infopages          every page of the info screen
     python tools/preview.py early [TAG]        the first days of three plants (TAG names the PNG)
     python tools/preview.py lowflowers [TAG]   low, flowering plants (TAG names the PNG)
     python tools/preview.py screens            every UI screen
@@ -245,6 +246,21 @@ def cmd_lowflowers(tag="", count=12):
          "lowflowers%s.png" % (("_" + tag) if tag else ""))
 
 
+def cmd_infopages():
+    """Every page of the info screen, for a plant a few days old."""
+    sd = seedlib.random_seed(random.Random(8).random)
+    sd.update(form=153, branching=200, height=170, lean=190)
+    st = sim.plant(sim.new_state(), sd, 0)
+    t = 0
+    while t < 3 * 86400:
+        t += 900
+        sim.tick(st, t)
+        if st["water"] < 0.3:
+            sim.water(st, t)
+    n = scene.info_page_count(st)
+    save(sheet([render(scene.info(st, page=i), 1) for i in range(n)], 3, zoom=1), "infopages.png")
+
+
 def cmd_screens():
     sd = seedlib.random_seed(random.Random(7).random)
     st = sim.plant(sim.new_state(), sd, 0)
@@ -265,6 +281,7 @@ if __name__ == "__main__":
      "life": lambda: cmd_life(n), "frames": lambda: cmd_frames(n if args else 33), "variety": cmd_variety,
      "early": lambda: cmd_early(args[0] if args else ""),
      "forms": lambda: cmd_forms(args[0] if args else ""),
+     "infopages": cmd_infopages,
      "formgrowth": lambda: cmd_formgrowth(args[0] if args else ""),
      "lowflowers": lambda: cmd_lowflowers(args[0] if args else ""),
      "screens": cmd_screens}[cmd]()

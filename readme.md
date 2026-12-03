@@ -21,7 +21,7 @@ Everything except `clock.now()` and `__init__.py` is plain Python and runs on a 
 
 The badge wakes every minute to redraw, so the top-right corner doubles as a clock (set `UTC_OFFSET_MIN` in `config.py`).
 
-Buttons: **A** water (after a death: plant the offspring), **B** info / back (the info page stays open until you leave it; it has no clock and refreshes every 10 minutes, set by `INFO_REFRESH_MIN`), **C** reset (asks first; **A** confirms, anything else keeps the plant; after a death: plant a random seed).
+Buttons: **A** water (after a death: plant the offspring), **B** info / back (the info page stays open until you leave it; it has no clock and refreshes every 10 minutes, set by `INFO_REFRESH_MIN`), **UP / DOWN** turn the pages of the info screen (the plant's numbers, then the genes in groups; dots show which page you are on, grey for this one and white for the others, and the arrows by them mark the two buttons), **C** reset (asks first; **A** confirms, anything else keeps the plant; after a death: plant a random seed).
 
 If the app crashes, the error is shown on the screen instead of failing silently.
 
@@ -164,6 +164,7 @@ stops at 100%.
 - [x] ~~Nicer early life: a visible sprout on the first day, and leaves and branches grow in instead of popping in at full size~~
 - [x] ~~Flowers always rise above the plant, including on low plants~~
 - [x] ~~More plant variety: a `form` gene with five growth forms (rosette, paddle, column, trailing, cluster), and clearly visible `leaf_shape` and `petals`~~
+- [x] ~~Info screen in pages (UP / DOWN, with dots for the current page): the plant's numbers, then every gene grouped as shape, leaves, flowers and life~~
 
 ## Develop on the desktop
 
@@ -178,6 +179,7 @@ python3 -m venv .venv && .venv/bin/pip install -r tools/requirements.txt
 .venv/bin/python tools/preview.py variety      # adult plants: random seeds and one-gene sweeps
 .venv/bin/python tools/preview.py forms        # the five growth forms, six plants each
 .venv/bin/python tools/preview.py formgrowth   # one plant per form: sprout, adult, fading
+.venv/bin/python tools/preview.py infopages    # every page of the info screen
 .venv/bin/python tools/preview.py early        # the first days of three plants
 .venv/bin/python tools/preview.py lowflowers   # low, flowering plants
 .venv/bin/python tools/make_icon.py            # redraw apps/succulent/icon.png (+ a big preview in out/)

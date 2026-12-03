@@ -8,8 +8,9 @@ tools/preview.py draws the very same ops to a PNG on the desktop.
 
 import math
 
+import seed as seedlib
 import sim
-from plant import W, H, GROUND_Y, BASE_X, build
+from plant import W, H, GROUND_Y, BASE_X, FORM_NAMES, build, form_of
 from seed import gene
 
 BLACK, DARK, LIGHT, WHITE = 0, 1, 2, 3
@@ -111,25 +112,103 @@ def growing(state, hm=None):
     return ops + _hints("water", "info", "reset") + _clock(hm)
 
 
-def info(state, hm=None):
-    """No clock on this page (`hm` is accepted and ignored): nothing here changes
-    by the minute, so it doesn't need a refresh for the clock's sake."""
+# The info screen is a few fixed pages (not a scrolling list: every press is one
+# clean e-ink refresh, and a page never cuts a row in half). The genes are grouped.
+GENE_GROUPS = (
+    ("Shape", ("form", "height", "branching", "lean", "leaves")),
+    ("Leaves", ("leaf_len", "leaf_width", "leaf_shape", "leaf_shade", "spikes")),
+    ("Flowers", ("flowers", "flower_size", "petals", "flower_shade")),
+    ("Life", ("thirst", "tolerance", "lifespan", "fade_start")),
+)
+_ROW_Y, _ROW_H, _PER_PAGE = 44, 14, 7
+
+
+def _gene_row(sd, name):
+    """(label, number, bar, note): `bar` draws a 0-255 bar; `note` is text set where the
+    bar would be. The form is a category, not a quantity, so it gets its name there."""
+    if name == "form":
+        return (name, "%d" % sd[name], None, FORM_NAMES[form_of(sd)])
+    return (name, "%d" % sd[name], sd[name], None)
+
+
+def info_pages(state):
+    """The pages of the info screen: [(title, [(label, text, bar, note), ...]), ...]."""
     v = sim.view(state)
     sd = state["seed"]
-    life_d = sim.lifespan_h(sd) / 24.0
-    left_d = v["life_left_h"] / 24.0
-    lines = [
-        "Generation %d" % state["generation"],
-        "Age %.1f days  (about %.1f left)" % (state["age_h"] / 24.0, left_d),
-        "Water %d%%" % int(v["water"] * 100),
-        "Drinks a tank in %.1f days" % (1.0 / sim.drain_per_h(sd) / 24.0),
-        "Lifespan ~%.1f days" % life_d,
-        "Waterings %d" % state["waterings"],
-    ]
-    ops = _soil() + [_text("Your succulent", 10, 10, 2, BLACK, "l")]
-    for i, ln in enumerate(lines):
-        ops.append(_text(ln, 10, 44 + i * 14, 1, BLACK, "l"))
+    pages = [("Your succulent", [
+        ("Generation", "%d" % state["generation"], None, None),
+        ("Age", "%.1f days (about %.1f left)" % (state["age_h"] / 24.0, v["life_left_h"] / 24.0), None, None),
+        ("Water", "%d%%" % int(v["water"] * 100), None, None),
+        ("Drinks a tank in", "%.1f days" % (1.0 / sim.drain_per_h(sd) / 24.0), None, None),
+        ("Lifespan", "~%.1f days" % (sim.lifespan_h(sd) / 24.0), None, None),
+        ("Waterings", "%d" % state["waterings"], None, None),
+    ])]
+    shown = set()
+    for title, names in GENE_GROUPS:
+        rows = [_gene_row(sd, n) for n in names]
+        shown.update(names)
+        if title == "Life":
+            rows.append(("layout salt", "%d" % sd["salt"], None, None))
+        pages.append(("Genes: " + title.lower(), rows))
+    extra = [n for n in seedlib.GENES if n not in shown]          # genes added later still get shown
+    for i in range(0, len(extra), _PER_PAGE):
+        pages.append(("Genes: more", [_gene_row(sd, n) for n in extra[i:i + _PER_PAGE]]))
+    return pages
+
+
+def info_page_count(state):
+    return len(info_pages(state))
+
+
+def turn_info_page(state, step):
+    """The page number after turning `step` pages (+1 next, -1 back); it wraps round."""
+    return (state.get("page", 0) + step) % info_page_count(state)
+
+
+def info(state, hm=None, page=None):
+    """No clock on this page (`hm` is accepted and ignored): nothing here changes
+    by the minute, so it doesn't need a refresh for the clock's sake.
+    `page` is the page to show (default: the saved one)."""
+    pages = info_pages(state)
+    n = state.get("page", 0) if page is None else page
+    n = max(0, min(len(pages) - 1, n))
+    title, rows = pages[n]
+    ops = _soil() + [_text(title, 10, 10, 2, BLACK, "l")]
+    x0, bw = 124, 74                                              # where the bars (and notes) sit
+    for i, (label, text, bar, note) in enumerate(rows):
+        y = _ROW_Y + i * _ROW_H
+        ops.append(_text(label, 10, y, 1, BLACK, "l"))
+        ops.append(_text(text, W - 12, y, 1, BLACK, "r"))
+        if note is not None:                                      # e.g. the form's name, lined up with the bars
+            ops.append(_text(note, x0, y, 1, BLACK, "l"))
+        if bar is not None:                                       # a small bar for the gene's 0-255 value
+            fill = bw * bar / 255.0
+            ops += [("poly", [(x0, y + 3), (x0 + bw, y + 3), (x0 + bw, y + 8), (x0, y + 8)], WHITE, BLACK),
+                    ("poly", [(x0, y + 3), (x0 + fill, y + 3), (x0 + fill, y + 8), (x0, y + 8)], BLACK, None)]
+    ops += _page_dots(n, len(pages))
+    # the buttons that turn the pages: up at the top, down level with the dots
+    ops += [_arrow(W - 16, 17, True), _arrow(W - 16, 148, False)]
     return ops + _hints("water", "back", "reset")
+
+
+def _arrow(cx, cy, up):
+    """A small solid triangle, 10 px wide and 8 tall, pointing up or down."""
+    tip, base = (cy - 4, cy + 4) if up else (cy + 4, cy - 4)
+    return ("poly", [(cx - 5, base), (cx + 5, base), (cx, tip)], BLACK, BLACK)
+
+
+DOT_CURRENT = DARK        # fill of the current page's dot (LIGHT would be a lighter grey)
+
+
+def _page_dots(current, count, y=148):
+    """One dot per page, centred, all with a black rim: white inside for the other
+    pages, mid-grey inside for the current one."""
+    ops = []
+    for i in range(count):
+        cx = W / 2 + (i - (count - 1) / 2.0) * 12
+        ring = [(cx + math.sin(a * math.pi / 6) * 3, y + math.cos(a * math.pi / 6) * 3) for a in range(12)]
+        ops.append(("poly", ring, DOT_CURRENT if i == current else WHITE, BLACK))
+    return ops
 
 
 def confirm_reset(hm=None):

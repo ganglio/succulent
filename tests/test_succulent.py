@@ -477,6 +477,95 @@ class SanitizeTests(unittest.TestCase):
                 scene.dead(out, (1, 2))
 
 
+class InfoPageTests(unittest.TestCase):
+    def state(self, form=None):
+        st = grown(a_seed_of_form(form) if form is not None else a_seed(), 30)
+        return st
+
+    def test_every_gene_is_listed_exactly_once_across_the_pages(self):
+        st = self.state()
+        labels = [label for _title, rows in scene.info_pages(st) for label, _text, _bar, _note in rows]
+        for name in seedlib.GENES:
+            self.assertEqual(labels.count(name), 1, name)
+        self.assertEqual(labels.count("layout salt"), 1)
+
+    def test_a_gene_added_later_still_gets_a_page(self):
+        st = self.state()
+        old = seedlib.GENES
+        try:
+            seedlib.GENES = old + ("brand_new_gene",)
+            st["seed"]["brand_new_gene"] = 77
+            labels = [label for _t, rows in scene.info_pages(st) for label, _x, _b, _n in rows]
+            self.assertIn("brand_new_gene", labels)
+        finally:
+            seedlib.GENES = old
+
+    def test_pages_wrap_round_in_both_directions(self):
+        st = self.state()
+        n = scene.info_page_count(st)
+        self.assertEqual(n, 5)
+        st["page"] = n - 1
+        self.assertEqual(scene.turn_info_page(st, 1), 0)
+        st["page"] = 0
+        self.assertEqual(scene.turn_info_page(st, -1), n - 1)
+        st["page"] = 2
+        self.assertEqual(scene.turn_info_page(st, 1), 3)
+
+    def test_every_page_draws_with_one_dot_per_page_the_current_one_grey_and_no_clock(self):
+        st = self.state()
+        n = scene.info_page_count(st)
+        for page in range(n):
+            ops = scene.info(st, (9, 5), page=page)
+            dots = [op for op in ops if op[0] == "poly" and len(op[1]) == 12]
+            self.assertEqual(len(dots), n)
+            self.assertEqual([i for i, d in enumerate(dots) if d[2] == scene.DOT_CURRENT], [page])
+            self.assertTrue(all(d[2] == scene.WHITE for i, d in enumerate(dots) if i != page))
+            self.assertTrue(all(d[3] == scene.BLACK for d in dots))             # a dark rim on every dot
+            self.assertFalse(any(op[0] == "text" and op[1] == "09:05" for op in ops))
+
+    def test_each_page_has_an_up_arrow_at_the_top_and_a_down_arrow_level_with_the_dots(self):
+        st = self.state()
+        for page in range(scene.info_page_count(st)):
+            ops = scene.info(st, page=page)
+            arrows = [op[1] for op in ops if op[0] == "poly" and len(op[1]) == 3]
+            self.assertEqual(len(arrows), 2)
+            up, down = sorted(arrows, key=lambda tri: min(p[1] for p in tri))      # the higher one first
+            self.assertLess(up[2][1], up[0][1])                                    # its tip is above its base
+            self.assertGreater(down[2][1], down[0][1])                             # its tip is below its base
+            self.assertEqual(up[2][0], down[2][0])                                 # one above the other
+            self.assertFalse(any(op[0] == "text" and "up / down" in op[1] for op in ops))   # the words are gone
+
+    def test_a_page_out_of_range_is_clamped_not_an_error(self):
+        st = self.state()
+        scene.info(st, page=99)
+        scene.info(st, page=-4)
+        st["page"] = 999
+        scene.info(st)
+
+    def test_the_open_page_is_saved_and_junk_is_handled(self):
+        st = self.state()
+        st["view"], st["page"] = "info", 3
+        self.assertEqual(sim.sanitize(dict(st))["page"], 3)
+        del st["page"]                                      # saved by an older version
+        self.assertEqual(sim.sanitize(dict(st))["page"], 0)
+        st["page"] = "second"
+        self.assertEqual(sim.sanitize(dict(st)), sim.new_state())   # nonsense: start over
+
+    def test_the_form_shows_its_name_where_the_bars_are_and_a_plain_number(self):
+        for form in range(5):
+            st = self.state(form)
+            row = [r for r in scene.info_pages(st)[1][1] if r[0] == "form"][0]
+            label, number, bar, note = row
+            self.assertEqual(note, plant.FORM_NAMES[form])
+            self.assertEqual(number, str(FORM_CENTRES[form]))        # just the number, no brackets
+            self.assertIsNone(bar)
+            ops = scene.info(st, page=1)
+            texts = {(op[1], op[2], op[6]) for op in ops if op[0] == "text"}
+            bar_x = [op[1][0][0] for op in ops
+                     if op[0] == "poly" and len(op[1]) == 4 and op[2] == scene.WHITE and op[3] == scene.BLACK][0]   # a bar's left edge
+            self.assertIn((note, bar_x, "l"), texts)                  # lined up with the bars
+
+
 class SceneTests(unittest.TestCase):
     def test_all_screens_build(self):
         sd = a_seed()

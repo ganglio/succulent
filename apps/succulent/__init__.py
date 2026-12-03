@@ -8,7 +8,7 @@ the saved state (see sim.py): on every start we load it, catch the simulation up
 to the RTC and draw one frame. A button wake (or a launch from the menu) also
 stays up for a few seconds to take input.
 
-Buttons:  A water (or "plant child" after a death)   B info / back
+Buttons:  A water (or "plant child" after a death)   B info / back, UP/DOWN turn the pages of the info screen
           C reset (asks first; after a death: plant a random seed)
 """
 
@@ -199,6 +199,13 @@ def handle_buttons(state, mode, down):
             return ("growing" if mode == "info" else "info"), True
         if down(BUTTON_C):
             return "confirm_reset", True
+        if mode == "info":
+            if down(BUTTON_DOWN):
+                state["page"] = scene.turn_info_page(state, 1)
+                return "info", True
+            if down(BUTTON_UP):
+                state["page"] = scene.turn_info_page(state, -1)
+                return "info", True
     return mode, False
 
 
@@ -208,6 +215,8 @@ def remember_view(state, mode):
     the reset question and the planted splash are meant to be gone by the next
     wake."""
     state["view"] = "info" if mode == "info" else "growing"
+    if mode != "info":
+        state["page"] = 0              # the info screen always opens on its first page
 
 
 def timed_wake():

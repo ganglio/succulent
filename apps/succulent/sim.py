@@ -39,6 +39,7 @@ def new_state():
         "generation": 0,
         "waterings": 0,
         "view": "growing",    # which page was open: "growing" or "info"
+        "page": 0,            # which page of the info screen was open
     }
 
 
@@ -49,7 +50,7 @@ _CAUSES = ("age", "thirst", "drowned")
 _VIEWS = ("growing", "info")
 _FLOATS = (("age_h", 1e6), ("bio_h", 1e6), ("dry_h", 1e6), ("drown_h", 1e6), ("water", 1.0))
 _INTS = (("planted_at", 1e12), ("last_tick", 1e12), ("died_at", 1e12),
-         ("generation", 1e9), ("waterings", 1e9))
+         ("generation", 1e9), ("waterings", 1e9), ("page", 1000))
 
 
 def sanitize(raw):
