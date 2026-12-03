@@ -107,16 +107,43 @@ size until it starts to fade, at 75-90% of its lifespan depending on the seed
 plant dies when the last one is white. There is no separate "adult" stage: size just
 stops at 100%.
 
-## Possible future improvements
+## Backlog
 
-- **Adulthood as part of the seed.** Make the age of maturity a gene instead of the fixed
-  65%, so some plants mature early and spend a long time as adults while others grow
-  almost until they fade. Optionally give the adult stage its own look (more flowers,
-  a visible "mature" state).
-- **Nicer early life.** A visible sprout on day 1 (today it is a speck for about two
-  days), and leaves that fade in as they grow instead of popping in at full size.
-- **Flowers on low plants.** On short, rosette-like plants the flowers can stick out
-  sideways at ground level instead of rising above the plant.
+### To do
+
+- [ ] Support plant colors for Tufty
+- [ ] Figure out how to support Blinky
+- [ ] Check everything on the real Badger: the per-minute RTC alarm wake, the 10-minute info refresh, button wake handling, the new labels and clock layout on the real font
+- [ ] Check the "Gone to seed" title doesn't touch the clock on the real font
+- [ ] Adulthood as part of the seed: make the age of maturity a gene instead of the fixed 65% of life, optionally with its own adult look (more flowers, a visible "mature" state)
+- [ ] Nicer early life: a visible sprout on day 1 (today it is a speck for about two days), and leaves that fade in as they grow instead of popping in at full size
+- [ ] Flowers on low plants: on short rosettes they stick out sideways at ground level instead of rising above the plant
+- [ ] More plant variety: a "form" gene for distinct growth types (columnar, paddle, trailing), and stronger visible effects for `leaf_shape` and `petals`
+- [ ] A fake-badge test harness that runs the real `__init__.py` through scripted wake, button and crash scenarios on the desktop (and perhaps the same run on the real MicroPython interpreter)
+
+### Done
+
+- [x] ~~First launch: "press a button to plant your seed", and a seed shown planted in the soil~~
+- [x] ~~Seeds as a set of randomised genes (branching, height, leaves, spikes, flowers, thirst...)~~
+- [x] ~~Deterministic plant generator: the same seed and age always give the same plant, and it grows continuously from a sprout to full size~~
+- [x] ~~Life cycle of about a week: growth, flowering, then fading~~
+- [x] ~~Watering with a water level that drains at a rate set by the seed; thirst stunts growth, drought and over-watering shorten life~~
+- [x] ~~The plant bleaches from the outside in and dies when every leaf is white; the start of the fade is a gene (75-90% of life)~~
+- [x] ~~On death, plant the offspring (a mutated seed) or a random one~~
+- [x] ~~Clock in the top-right corner, with a configurable UTC offset~~
+- [x] ~~Time from the battery-backed RTC, with a Wi-Fi/NTP sync when the clock isn't set~~
+- [x] ~~Screen refreshed by an RTC alarm on each minute change, so the clock drives the redraw~~
+- [x] ~~Button labels centred in the soil, and a watering can icon next to the water bar~~
+- [x] ~~Info page: stays open across wake-ups, has no clock, and refreshes every 10 minutes~~
+- [x] ~~Reset button (C) with a confirmation, back to the first-launch screen~~
+- [x] ~~Seeds saved as named genes with a layout salt, so app updates don't break or reshuffle existing plants~~
+- [x] ~~Resilient saved state: repaired on load, and reset to a first launch if it is unusable~~
+- [x] ~~Guard against a reset RTC, and no flash writes on quiet minute wake-ups~~
+- [x] ~~Errors shown on the e-ink screen instead of failing silently~~
+- [x] ~~Buttons: a tap that wakes the badge counts, without replaying a stale press when launched from the menu~~
+- [x] ~~Launcher icon redrawn in the screen's four shades~~
+- [x] ~~Desktop tools: preview renders, life-cycle frames and GIF, plant variety sheets, and unit tests~~
+- [x] ~~Readme with plant anatomy diagrams and install steps~~
 
 ## Develop on the desktop
 
