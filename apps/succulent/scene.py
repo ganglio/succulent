@@ -112,6 +112,8 @@ def growing(state, hm=None):
 
 
 def info(state, hm=None):
+    """No clock on this page (`hm` is accepted and ignored): nothing here changes
+    by the minute, so it doesn't need a refresh for the clock's sake."""
     v = sim.view(state)
     sd = state["seed"]
     life_d = sim.lifespan_h(sd) / 24.0
@@ -127,7 +129,7 @@ def info(state, hm=None):
     ops = _soil() + [_text("Your succulent", 10, 10, 2, BLACK, "l")]
     for i, ln in enumerate(lines):
         ops.append(_text(ln, 10, 44 + i * 14, 1, BLACK, "l"))
-    return ops + _hints("water", "back", "reset") + _clock(hm)
+    return ops + _hints("water", "back", "reset")
 
 
 def confirm_reset(hm=None):

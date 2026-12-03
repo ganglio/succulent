@@ -268,6 +268,17 @@ class SanitizeTests(unittest.TestCase):
         self.assertEqual(out["water"], 1.0)
         self.assertEqual(out["age_h"], 0.0)
 
+    def test_the_open_page_is_remembered_and_junk_falls_back_to_the_plant(self):
+        st = grown(a_seed(), 30)
+        self.assertEqual(sim.new_state()["view"], "growing")
+        st["view"] = "info"
+        self.assertEqual(sim.sanitize(dict(st))["view"], "info")
+        for junk in ("confirm_reset", "planted", None, 3, ["info"]):
+            st["view"] = junk
+            self.assertEqual(sim.sanitize(dict(st))["view"], "growing", repr(junk))
+        del st["view"]                                       # saved by an older version
+        self.assertEqual(sim.sanitize(dict(st))["view"], "growing")
+
     def test_fields_added_by_a_newer_version_get_defaults(self):
         old = grown(a_seed(), 30)
         del old["waterings"], old["died_at"]

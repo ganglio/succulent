@@ -38,6 +38,7 @@ def new_state():
         "died_at": 0,
         "generation": 0,
         "waterings": 0,
+        "view": "growing",    # which page was open: "growing" or "info"
     }
 
 
@@ -45,6 +46,7 @@ def new_state():
 
 _PHASES = (PHASE_NEW, PHASE_GROWING, PHASE_DEAD)
 _CAUSES = ("age", "thirst", "drowned")
+_VIEWS = ("growing", "info")
 _FLOATS = (("age_h", 1e6), ("bio_h", 1e6), ("dry_h", 1e6), ("drown_h", 1e6), ("water", 1.0))
 _INTS = (("planted_at", 1e12), ("last_tick", 1e12), ("died_at", 1e12),
          ("generation", 1e9), ("waterings", 1e9))
@@ -76,6 +78,7 @@ def _sanitize(raw):
     for key, hi in _INTS:
         st[key] = int(seedlib.number(raw.get(key, st[key]), 0, hi))
     st["cause"] = raw.get("cause") if raw.get("cause") in _CAUSES else None
+    st["view"] = raw.get("view") if raw.get("view") in _VIEWS else "growing"
     st["seed"] = seedlib.normalize(raw.get("seed"))          # raises if unusable
     try:
         st["next_seed"] = None if raw.get("next_seed") is None else seedlib.normalize(raw["next_seed"])

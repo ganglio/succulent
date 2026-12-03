@@ -58,6 +58,7 @@ TIME_SCALE = 1
 # Wake up on every minute change to redraw (an RTC alarm, like the stock clock
 # app). False: sleep until a button is pressed, and the clock goes stale.
 WAKE_EVERY_MINUTE = True
+INFO_REFRESH_MIN = 10        # the info page has no clock, so it only needs a refresh now and then
 AWAKE_AFTER_INPUT_S = 20     # stay up this long after a button press
 AWAKE_AFTER_REFRESH_S = 5    # ... and this long after a timed redraw, so buttons
                              # (HOME too: it cannot wake the badge) get a chance
@@ -201,6 +202,14 @@ def handle_buttons(state, mode, down):
     return mode, False
 
 
+def remember_view(state, mode):
+    """Minute wake-ups restart the app, so the page that is open has to live in
+    the saved state or the info page would close itself. Only "info" is kept:
+    the reset question and the planted splash are meant to be gone by the next
+    wake."""
+    state["view"] = "info" if mode == "info" else "growing"
+
+
 def timed_wake():
     """True if the RTC or sleep timer woke us, i.e. nobody is at the buttons."""
     try:
@@ -218,10 +227,19 @@ def set_refresh(full):
         pass
 
 
-def arm_alarm():
-    """RTC alarm at the start of the next minute. The RTC has its own crystal,
-    so unlike badge.sleep(seconds) it doesn't wake early or late."""
-    rtc.set_alarm(seconds=60 - rtc.datetime()[5])
+def has_clock(state, mode):
+    """The info page is the one screen without the clock."""
+    return not (state["phase"] == sim.PHASE_GROWING and mode == "info")
+
+
+def arm_alarm(clock_shown):
+    """RTC alarm for the next redraw: the start of the next minute if the clock is
+    on screen, otherwise a slower refresh of the numbers. The RTC has its own
+    crystal, so unlike badge.sleep(seconds) it doesn't wake early or late."""
+    if clock_shown:
+        rtc.set_alarm(seconds=60 - rtc.datetime()[5])
+    else:
+        rtc.set_alarm(minutes=INFO_REFRESH_MIN)
 
 
 def held_at_wake(button):
@@ -238,7 +256,7 @@ def main():
     rtc.clear_alarm()            # the alarm that woke us, if that's what did
     state, dirty = load()        # dirty: needs saving even if nothing else happens
     phase0 = state["phase"]
-    mode = "growing"
+    mode = state["view"]
     quiet = timed_wake()
     # Only try Wi-Fi when someone is there: doing it on every minute wake would
     # flatten the battery if the clock stays unset.
@@ -254,7 +272,7 @@ def main():
         draw(frame_for(state, mode, hm))
         shown[0] = hm
         if WAKE_EVERY_MINUTE:
-            arm_alarm()
+            arm_alarm(has_clock(state, mode))
 
     # A press that woke us counts. Apply it before the first draw, so the screen
     # is refreshed once with the result and not twice.
@@ -263,6 +281,7 @@ def main():
         down = lambda b: badge.pressed(b) or held_at_wake(b)
         mode, pressed = handle_buttons(state, mode, down)
         if pressed:
+            remember_view(state, mode)
             save(state)
             dirty = True
     show(full=not quiet)
@@ -282,10 +301,11 @@ def main():
             next_advance = time.ticks_add(time.ticks_ms(), 1000)
         mode, pressed = handle_buttons(state, mode, badge.pressed)
         if pressed:
+            remember_view(state, mode)
             save(state)
             dirty = True
             deadline = time.ticks_add(time.ticks_ms(), AWAKE_AFTER_INPUT_S * 1000)
-        if pressed or local_hm() != shown[0]:
+        if pressed or (has_clock(state, mode) and local_hm() != shown[0]):
             show()
         time.sleep_ms(50)
 

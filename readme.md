@@ -21,7 +21,7 @@ Everything except `clock.now()` and `__init__.py` is plain Python and runs on a 
 
 The badge wakes every minute to redraw, so the top-right corner doubles as a clock (set `UTC_OFFSET_MIN` in `config.py`).
 
-Buttons: **A** water (after a death: plant the offspring), **B** info / back, **C** reset (asks first; **A** confirms, anything else keeps the plant; after a death: plant a random seed).
+Buttons: **A** water (after a death: plant the offspring), **B** info / back (the info page stays open until you leave it; it has no clock and refreshes every 10 minutes, set by `INFO_REFRESH_MIN`), **C** reset (asks first; **A** confirms, anything else keeps the plant; after a death: plant a random seed).
 
 If the app crashes, the error is shown on the screen instead of failing silently.
 
