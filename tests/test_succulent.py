@@ -133,7 +133,7 @@ class GrowthLookTests(unittest.TestCase):
             sd = a_seed(n)
             plain = plant.build(sd, 1.0, 0.0, 0.0, 0.0)
             in_bloom = plant.build(sd, 1.0, 0.0, 1.0, 0.0)
-            stalks = [op for op in in_bloom if op[0] == "line" and op not in plain]
+            stalks = [op for op in in_bloom if op[0] == "line" and op not in plain and op[6] == 1]    # stalks are dark grey; a pompom's rays are black
             for _, x1, y1, x2, y2, _w, _sh in stalks:
                 self.assertLess(y2, y1, "seed %d: a flower stalk points down or sideways" % n)   # screen y grows downwards
 
@@ -252,8 +252,38 @@ class FormTests(unittest.TestCase):
                 sd = a_seed_of_form(form, n)
                 plain = plant.build(sd, 1.0, 0.0, 0.0, 0.0)
                 for op in plant.build(sd, 1.0, 0.0, 1.0, 0.0):
-                    if op[0] == "line" and op not in plain:
+                    if op[0] == "line" and op not in plain and op[6] == 1:      # a stalk (a pompom's rays are black)
                         self.assertLess(op[4], op[2], "form %d seed %d" % (form, n))
+
+    def _flower_ops(self, form, n, **genes):
+        sd = dict(a_seed_of_form(form, n), flowers=255, **genes)
+        plain = plant.build(sd, 1.0, 0.0, 0.0, 0.0)
+        return [op for op in plant.build(sd, 1.0, 0.0, 1.0, 0.0) if op not in plain], int(sd["flowers"] / 255 * 6.99)
+
+    def test_each_form_has_the_flowers_that_suit_it(self):
+        self.assertEqual(plant.FLOWER_STYLES, ("star", "star", "star", "pompom", "daisy"))
+        for n in range(15):
+            # trailing: pompoms, each a centre ball with 7-11 small balls round it, all 8-point polygons
+            added, flowers = self._flower_ops(plant.TRAILING, n)
+            balls = [op for op in added if op[0] == "poly" and len(op[1]) == 8]
+            self.assertGreaterEqual(len(balls), flowers * 8, "pompom balls, seed %d" % n)
+            self.assertLessEqual(len(balls), flowers * 12)
+            self.assertFalse([op for op in added if op[0] == "line" and op[6] == 0], "no black rays")
+            # cluster: a fan of 5-9 four-point petals per flower, and a dark centre
+            added, flowers = self._flower_ops(plant.CLUSTER, n)
+            petals = [op for op in added if op[0] == "poly" and len(op[1]) == 4]
+            self.assertGreaterEqual(len(petals), flowers * 5, "daisy petals, seed %d" % n)
+            self.assertLessEqual(len(petals), flowers * 9)
+            # the other forms keep their notched stars: no 8-point balls and no 4-point petals
+            added, flowers = self._flower_ops(plant.ROSETTE, n, petals=255)        # 12 petals: a star of 24 points
+            self.assertFalse([op for op in added if op[0] == "poly" and len(op[1]) in (4, 8)], "a star is not a ball or a petal")
+
+    def test_the_petals_gene_changes_the_pompom_and_the_daisy(self):
+        count = lambda ops, points: len([o for o in ops if o[0] == "poly" and len(o[1]) == points])
+        self.assertGreater(count(self._flower_ops(plant.TRAILING, 3, petals=255)[0], 8),
+                           count(self._flower_ops(plant.TRAILING, 3, petals=0)[0], 8))
+        self.assertGreater(count(self._flower_ops(plant.CLUSTER, 3, petals=255)[0], 4),
+                           count(self._flower_ops(plant.CLUSTER, 3, petals=0)[0], 4))
 
     def test_columns_lean_with_the_lean_gene(self):
         def top_x(lean):

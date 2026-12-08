@@ -38,6 +38,9 @@ GROW_IN = 0.12          # how much growth (in `size` units) a new leaf or branch
 
 
 ROSETTE, PADDLE, COLUMN, TRAILING, CLUSTER = range(5)
+# How each form's flowers are drawn: a notched star; a pompom, a cloud of small white balls
+# (the pale puffs of a string of pearls); a fan of petals opening from a cleft (like living stones).
+FLOWER_STYLES = ("star", "star", "star", "pompom", "daisy")
 FORM_NAMES = FORMS
 
 
@@ -447,7 +450,8 @@ def build(seed, size, droop=0.0, bloom=0.0, fade=0.0):
     n_fl = int(g("flowers") * 6.99)
     n_pet = 4 + int(g("petals") * 8.99)                    # 4 broad petals .. 12 narrow ones
     pet_depth = 0.7 - 0.03 * (n_pet - 4)                   # how deep the notches between them go
-    fl_ro = 4.5 + g("flower_size") * 9
+    fl_style = FLOWER_STYLES[form]
+    fl_ro = (4.5 + g("flower_size") * 9) * (1.3 if fl_style == "daisy" else 1.0)     # a daisy's petals are long
     fl_fill = 3 if g("flower_shade") < 0.5 else 2
     for k in range(n_fl):
         tx, ty, ta = tips[k % len(tips)]
@@ -457,11 +461,11 @@ def build(seed, size, droop=0.0, bloom=0.0, fade=0.0):
         lean_deg = max(-40.0, min(40.0, ta / _DEG * 0.35))
         fan = (k // len(tips)) * 12 * (1 if k % 2 else -1)
         a = max(-70.0, min(70.0, lean_deg + rng.span(-25, 25) + fan)) * _DEG
-        reach, var = ((leaf_len * 0.8 + 6, 22), (5, 8), (4, 6), (5, 8), (7, 8))[form]
+        reach, var = ((leaf_len * 0.8 + 6, 22), (5, 8), (4, 6), (11, 14), (3, 4))[form]
         slen = reach + rng.f() * var
         ex, ey = tx + math.sin(a) * slen, ty + math.cos(a) * slen
         th = 0.1 + 0.8 * (k / max(1, n_fl))
-        items.append(("flower", th, (tx, ty, ex, ey), a, fl_ro, fl_fill, n_pet, pet_depth))
+        items.append(("flower", th, (tx, ty, ex, ey), a, fl_ro, fl_fill, n_pet, pet_depth, fl_style))
 
     # ---- 2. fit: scale so even the biggest possible plant stays on screen ----
     xs, ys = [], []
@@ -548,14 +552,31 @@ def build(seed, size, droop=0.0, bloom=0.0, fade=0.0):
         for it in items:
             if it[0] != "flower" or it[1] > bloom:
                 continue
-            _, th, (tx, ty, ex, ey), a, ro, fill, n_pet, pet_depth = it
+            _, th, (tx, ty, ex, ey), a, ro, fill, n_pet, pet_depth, style = it
             grown = min(1.0, (bloom - th) * 5 + 0.25)
             ex, ey = tx + (ex - tx) * grown, ty + (ey - ty) * grown
             (x1, y1), (x2, y2) = T(tx, ty), T(ex, ey)
             ops.append(("line", x1, y1, x2, y2, max(1.0, 1.5 * s), 1))
             r = ro * grown
-            ops.append(("poly", [T(*p) for p in _star(ex, ey, a, n_pet, r, r * pet_depth)], fill, 0))
-            ops.append(("poly", [T(*p) for p in _ring(ex, ey, r * 0.28)], 0, None))
+            if style == "pompom":
+                balls = 5 + n_pet // 2                                   # 7..11 small balls round a centre
+                for i in range(balls):
+                    ang = a + i * 2 * math.pi / balls
+                    cx, cy = ex + math.sin(ang) * r * 0.62, ey + math.cos(ang) * r * 0.62
+                    ops.append(("poly", [T(*p) for p in _ring(cx, cy, r * 0.4, 8)], fill, 0))
+                ops.append(("poly", [T(*p) for p in _ring(ex, ey, r * 0.5, 8)], fill, 0))
+            elif style == "daisy":
+                count = 5 + (n_pet - 4) // 2                             # 5..9 broad petals across the top
+                for i in range(count):
+                    pa = a + (i / (count - 1) * 2 - 1) * 75 * _DEG
+                    dx, dy = math.sin(pa), math.cos(pa)
+                    mx, my, w = ex + dx * r * 0.55, ey + dy * r * 0.55, r * 0.3
+                    ops.append(("poly", [T(ex, ey), T(mx + dy * w, my - dx * w),
+                                         T(ex + dx * r, ey + dy * r), T(mx - dy * w, my + dx * w)], fill, 0))
+                ops.append(("poly", [T(*p) for p in _ring(ex, ey, r * 0.24, 8)], 1, 0))
+            else:
+                ops.append(("poly", [T(*p) for p in _star(ex, ey, a, n_pet, r, r * pet_depth)], fill, 0))
+                ops.append(("poly", [T(*p) for p in _ring(ex, ey, r * 0.28)], 0, None))
     return ops
 
 

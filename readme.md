@@ -99,7 +99,10 @@ otherwise it gets a random one of the five (`FORM_CHANGE` in `seed.py`).
 | cluster | a tight clump of plump pebbles with a pale window on top, like living stones | `leaves` how many (4-12), `branching` how spread out, `leaf_len` and `height` pebble size, `leaf_width` how round |
 
 All forms share `spikes` (spines), `leaf_shade` and the flower genes (`flowers`, `flower_size`,
-`petals` from 4 broad petals to 12 narrow ones, `flower_shade`). Whatever a form draws grows in,
+`petals`, `flower_shade`). The flowers are drawn to suit the form: a notched star on rosettes, paddles
+and columns (`petals` from 4 broad petals to 12 narrow ones); a pompom on trailing plants, a cloud of
+small white balls on a thin stalk like the puffs of a string of pearls (7 to 11 balls); and a fan of
+broad petals opening straight from the cleft on clusters, like living stones (5 to 9 petals). Whatever a form draws grows in,
 sways when thirsty and bleaches from the outside in like a leaf does.
 
 ### From seed and time to pixels
@@ -171,6 +174,7 @@ stops at 100%.
 - [x] ~~More plant variety: a `form` gene with five growth forms (rosette, paddle, column, trailing, cluster), and clearly visible `leaf_shape` and `petals`~~
 - [x] ~~Info screen in pages (UP / DOWN, with dots for the current page): the plant's numbers, then every gene grouped as shape, leaves, flowers and life~~
 - [x] ~~The growth form stored as a category (by name) instead of a 0-255 number: a child keeps its parent's form about nine times in ten and otherwise gets a random one of the five; saved numeric forms are converted, so existing plants keep their form~~
+- [x] ~~Flowers that suit the form: pompoms on trailing plants and a daisy-like fan from the cleft on clusters~~
 
 ## Develop on the desktop
 
