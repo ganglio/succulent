@@ -95,10 +95,15 @@ def _salt_from(values):
     return h & SALT_MAX
 
 
+def random_form(rand=random.random):
+    """One of the five forms, each equally likely."""
+    return FORMS[min(len(FORMS) - 1, int(rand() * len(FORMS)))]
+
+
 def random_seed(rand=random.random):
     seed = {name: int(rand() * 256) for name in GENES}
     seed["salt"] = int(rand() * (SALT_MAX + 1))
-    seed["form"] = form_from_number(rand() * 256)           # a third rosettes, the rest evenly split
+    seed["form"] = random_form(rand)                        # every form equally likely
     return seed
 
 
@@ -117,7 +122,7 @@ def mutate(seed, strength=0.12, rare=0.08, rand=random.random, form_change=FORM_
     child["salt"] = int(rand() * (SALT_MAX + 1)) if rand() < rare else seed["salt"]
     child["form"] = seed["form"]
     if rand() < form_change:
-        child["form"] = FORMS[min(len(FORMS) - 1, int(rand() * len(FORMS)))]
+        child["form"] = random_form(rand)
     return child
 
 

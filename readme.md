@@ -86,8 +86,8 @@ water), `tolerance` (drought and over-watering), `lifespan` and `fade_start`.
 
 A seed's `form` picks one of five forms, and everything else in the seed then shapes that
 form. The form is a category, not a quantity, so it is stored by name (`"column"`), apart
-from the 17 genes that are numbers from 0 to 255. About a third of new plants are rosettes
-and the rest split evenly. A child keeps its parent's form about nine times in ten;
+from the 17 genes that are numbers from 0 to 255. A random seed is equally likely to be any
+of the five forms (20% each). A child keeps its parent's form about nine times in ten;
 otherwise it gets a random one of the five (`FORM_CHANGE` in `seed.py`).
 
 | Form | Looks like | What the genes do |

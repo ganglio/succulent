@@ -167,17 +167,17 @@ def a_seed_of_form(form, n=1):
 
 
 class FormTests(unittest.TestCase):
-    def test_the_form_is_a_name_and_the_five_forms_are_all_reachable(self):
+    def test_the_form_is_a_name_and_every_form_is_equally_likely_in_a_random_seed(self):
         self.assertEqual(seedlib.FORMS, ("rosette", "paddle", "column", "trailing", "cluster"))
         for form, name in enumerate(seedlib.FORMS):
             self.assertEqual(plant.form_of(dict(a_seed(), form=name)), form)
         counts = [0] * 5
-        for n in range(1000):
+        for n in range(5000):
             sd = a_seed(n)
             self.assertIn(sd["form"], seedlib.FORMS)
             counts[plant.form_of(sd)] += 1
-        self.assertTrue(all(c > 100 for c in counts), counts)       # every form turns up
-        self.assertEqual(counts.index(max(counts)), plant.ROSETTE)  # rosettes are the commonest
+        # a random seed is equally likely to be any form: 20% each (the sample's wobble is about 0.6%)
+        self.assertTrue(all(0.18 * 5000 < c < 0.22 * 5000 for c in counts), counts)
 
     def test_a_form_saved_as_a_number_is_converted_to_its_name(self):
         for name, value in zip(seedlib.FORMS, LEGACY_FORM_VALUES):
