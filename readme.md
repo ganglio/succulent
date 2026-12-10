@@ -11,7 +11,8 @@ its offspring or start from a random seed.
 | `seed.py`  | A seed is a dict of named genes (ints 0-255: branching, height, leaves, spikes, flowers, thirst, tolerance, lifespan, when it starts to fade...) plus a `salt` that fixes the random layout. `mutate()` makes the offspring seed; `normalize()` repairs a saved one. |
 | `plant.py` | `build(seed, size, droop, bloom, fade)` -> draw ops. Deterministic: own integer PRNG seeded from the seed, so a plant at 40% is the same plant as at 100%. |
 | `sim.py`   | Growth, water and death over a JSON-friendly state dict. Simulated in 15 min steps, so the badge catches up exactly after sleeping. Thirst stunts growth; staying dry or over-watering shortens life. `sanitize()` makes a loaded state safe. |
-| `scene.py` | Each screen (welcome, planted, growing, info, dead) as draw ops. |
+| `scene.py` | Each screen (welcome, planted, growing, info, dead, the Succudex) as draw ops. |
+| `succudex.py` | The Succudex: every plant ever grown, kept in its own file, with the logic to record, regrow and repair it. |
 | `config.py` | Settings: UTC offset for the on-screen clock. |
 | `clock.py` | Seconds from the battery-backed RTC; best-effort NTP sync. |
 | `__init__.py` | The badge app: load state, catch up, draw, handle buttons, sleep. |
@@ -21,9 +22,29 @@ Everything except `clock.now()` and `__init__.py` is plain Python and runs on a 
 
 The badge wakes every minute to redraw, so the top-right corner doubles as a clock (set `UTC_OFFSET_MIN` in `config.py`).
 
-Buttons: **A** water (after a death: plant the offspring), **B** info / back (the info page stays open until you leave it; it has no clock and refreshes every 10 minutes, set by `INFO_REFRESH_MIN`), **UP / DOWN** turn the pages of the info screen (the plant's numbers, then the genes in groups; dots show which page you are on, grey for this one and white for the others, and the arrows by them mark the two buttons), **C** reset (asks first; **A** confirms, anything else keeps the plant; after a death: plant a random seed).
+Buttons: **A** water (after a death: plant the offspring), **B** info / back (the info page stays open until you leave it; it has no clock and refreshes every 10 minutes, set by `INFO_REFRESH_MIN`), **UP / DOWN** turn the pages of the info screen (the plant's numbers, then the genes in groups; dots show which page you are on, grey for this one and white for the others, and the arrows by them mark the two buttons), **C** reset (asks first; **A** confirms, anything else keeps the plant; after a death: plant a random seed). On the info screen **A** opens the Succudex instead of watering (the plant page still waters); it is also **B** on the welcome and death screens.
 
 If the app crashes, the error is shown on the screen instead of failing silently.
+
+## The Succudex
+
+Every plant you plant is added to the Succudex, a list with a small snapshot of each one, its number,
+form and how it ended (lived N days, died of thirst, drowned, uprooted, or growing now), and a note
+if it is a mutated child of another plant or has been grown more than once. Open it from the info
+screen (**A**), or with **B** on the welcome and death screens.
+
+- **UP / DOWN** move the selection (three plants a page, wrapping round) and **B** goes back.
+- **A** regrows the selected plant exactly: the same genes, form and layout, so it is the same plant.
+- **C** regrows a mutated child of it, which is a new entry that remembers its parent.
+- If a plant is growing, either asks "Replace plant?" first; the old one is recorded as uprooted.
+
+Nothing visual is stored: a snapshot is the plant drawn again from its seed, as an adult and without the
+fine detail (spines, ribs), scaled into a small box. The Succudex lives in `/state/succudex.json`, apart
+from the plant's state, and holds up to 60 plants (about 25 KB, six flash blocks); beyond that the oldest
+finished ones are dropped, never the one that is growing. It is only written when a plant is planted or
+ends. It is kept in step with the plant on every start (a death noticed during sleep is recorded then),
+and a damaged file loses only the entries that can't be read. Plants from before the Succudex existed
+are not in it: it starts with the plant that is growing when you update.
 
 ## Saved state
 
@@ -175,6 +196,7 @@ stops at 100%.
 - [x] ~~Info screen in pages (UP / DOWN, with dots for the current page): the plant's numbers, then every gene grouped as shape, leaves, flowers and life~~
 - [x] ~~The growth form stored as a category (by name) instead of a 0-255 number: a child keeps its parent's form about nine times in ten and otherwise gets a random one of the five; saved numeric forms are converted, so existing plants keep their form~~
 - [x] ~~Flowers that suit the form: pompoms on trailing plants and a daisy-like fan from the cleft on clusters~~
+- [x] ~~The Succudex: every plant ever grown, with a snapshot, that can be regrown exactly or as a mutated child~~
 
 ## Develop on the desktop
 
@@ -190,6 +212,7 @@ python3 -m venv .venv && .venv/bin/pip install -r tools/requirements.txt
 .venv/bin/python tools/preview.py forms        # the five growth forms, six plants each
 .venv/bin/python tools/preview.py formgrowth   # one plant per form: sprout, adult, fading
 .venv/bin/python tools/preview.py infopages    # every page of the info screen
+.venv/bin/python tools/preview.py succudex     # the Succudex list and its replace question
 .venv/bin/python tools/preview.py early        # the first days of three plants
 .venv/bin/python tools/preview.py lowflowers   # low, flowering plants
 .venv/bin/python tools/make_icon.py            # redraw apps/succulent/icon.png (+ a big preview in out/)

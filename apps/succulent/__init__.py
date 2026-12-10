@@ -10,6 +10,9 @@ stays up for a few seconds to take input.
 
 Buttons:  A water (or "plant child" after a death)   B info / back, UP/DOWN turn the pages of the info screen
           C reset (asks first; after a death: plant a random seed)
+          On the info screen A opens the Succudex (every plant ever grown: A regrows the
+          selected one, C regrows a mutated child, UP/DOWN choose, B goes back); it is
+          also B on the welcome and death screens.
 """
 
 import sys
@@ -46,6 +49,7 @@ try:
     import scene
     import seed as seedlib
     import sim
+    import succudex
 except Exception as e:
     crash_screen(e)
 
@@ -141,6 +145,34 @@ def load():
     return state, state != raw
 
 
+def load_dex():
+    """The Succudex, repaired the same way. Returns (dex, repaired)."""
+    raw = succudex.new()
+    try:
+        State.load(succudex.FILE_NAME, raw)
+    except Exception:
+        pass
+    dex = succudex.sanitize(raw)
+    return dex, dex != raw
+
+
+DEX_DIRTY = [False]              # the Succudex changed and has to be saved
+PENDING = {}                     # a regrow that waits for a yes: {"n": entry number, "mutate": bool}
+DEX_BACK = ["growing"]           # where B in the Succudex goes back to
+
+
+def flush_dex(dex):
+    if DEX_DIRTY[0]:
+        State.save(succudex.FILE_NAME, dex)
+        DEX_DIRTY[0] = False
+
+
+def sync_dex(state, dex):
+    """Keep the Succudex in step with the plant (a death, say, is noticed here)."""
+    if succudex.sync(dex, state, now()):
+        DEX_DIRTY[0] = True
+
+
 def advance(state):
     """Catch the plant up to the RTC. True if the state needs saving (a re-base)."""
     return sim.advance(state, clock.now() * TIME_SCALE, clock.MIN_EPOCH * TIME_SCALE)
@@ -150,7 +182,11 @@ def local_hm():
     return clock.local_hm(clock.now(), config.UTC_OFFSET_MIN)
 
 
-def frame_for(state, mode, hm):
+def frame_for(state, dex, mode, hm):
+    if mode == "dex":                                   # the Succudex works in every phase
+        return scene.dex_screen(dex, state, hm)
+    if mode == "confirm_regrow" and succudex.get(dex, PENDING.get("n")):
+        return scene.confirm_regrow(succudex.get(dex, PENDING["n"]), PENDING["mutate"], hm)
     if state["phase"] == sim.PHASE_NEW:
         return scene.welcome(hm)
     if state["phase"] == sim.PHASE_DEAD:
@@ -164,35 +200,96 @@ def frame_for(state, mode, hm):
     return scene.growing(state, hm)
 
 
-def handle_buttons(state, mode, down):
+def open_dex(state, dex, back):
+    """Open the Succudex on the plant that is growing (else the newest one)."""
+    DEX_BACK[0] = back
+    entry = succudex.current(dex)
+    state["cursor"] = entry["n"] if entry else 0
+    return "dex", True
+
+
+def regrow_now(state, dex, entry, mutate):
+    t = now()
+    if not clock.looks_set():
+        clock.sync_ntp()
+        t = now()
+    succudex.regrow(state, dex, entry, mutate, t)
+    DEX_DIRTY[0] = True
+    return "planted", True
+
+
+def handle_dex(state, dex, down):
+    """The Succudex: UP/DOWN move through the plants, A regrows the selected one exactly,
+    C regrows a mutated child of it, B goes back."""
+    if down(BUTTON_B):
+        return DEX_BACK[0], True
+    entries = dex["entries"]
+    if not entries:
+        return "dex", False
+    if down(BUTTON_DOWN) or down(BUTTON_UP):
+        state["cursor"] = succudex.step(dex, state["cursor"], 1 if down(BUTTON_DOWN) else -1)
+        return "dex", True
+    for button, mutate in ((BUTTON_A, False), (BUTTON_C, True)):
+        if down(button):
+            entry = succudex.get(dex, state["cursor"]) or entries[-1]
+            if state["phase"] == sim.PHASE_GROWING:        # a living plant is about to be replaced: ask
+                PENDING.clear()
+                PENDING.update({"n": entry["n"], "mutate": mutate})
+                return "confirm_regrow", True
+            return regrow_now(state, dex, entry, mutate)
+    return "dex", False
+
+
+def handle_buttons(state, dex, mode, down):
     """`down(button)` says whether a button was just pressed.
-    Returns (new_mode, changed). Mutates state."""
+    Returns (new_mode, changed). Mutates state and the Succudex."""
     t = now()
     phase = state["phase"]
+    if mode == "dex":
+        return handle_dex(state, dex, down)
+    if mode == "confirm_regrow":
+        entry = succudex.get(dex, PENDING.get("n"))
+        if entry is None:
+            return "dex", True
+        if down(BUTTON_A):
+            return regrow_now(state, dex, entry, PENDING["mutate"])
+        if down(BUTTON_B) or down(BUTTON_C):
+            return "dex", True
+        return mode, False
     if phase == sim.PHASE_NEW:
-        if down(BUTTON_A) or down(BUTTON_B) or down(BUTTON_C):
+        if down(BUTTON_B):
+            return open_dex(state, dex, "growing")
+        if down(BUTTON_A) or down(BUTTON_C):
             if not clock.looks_set():
                 clock.sync_ntp()
                 t = now()
-            sim.plant(state, seedlib.random_seed(), t)
+            succudex.plant_random(state, dex, t)
+            DEX_DIRTY[0] = True
             return "planted", True
     elif phase == sim.PHASE_DEAD:
+        if down(BUTTON_B):
+            return open_dex(state, dex, "growing")
         if down(BUTTON_A):
-            sim.plant_next(state, t, offspring=True)
+            succudex.plant_next(state, dex, t, offspring=True)
+            DEX_DIRTY[0] = True
             return "planted", True
         if down(BUTTON_C):
-            sim.plant_next(state, t, offspring=False)
+            succudex.plant_next(state, dex, t, offspring=False)
+            DEX_DIRTY[0] = True
             return "planted", True
     elif mode == "confirm_reset":
         # A really does it; anything else keeps the plant. (Nothing is saved
         # in this mode, so the next wake-up shows the plant again anyway.)
         if down(BUTTON_A):
-            sim.reset(state)
+            succudex.uproot(state, dex)
+            DEX_DIRTY[0] = True
             return "growing", True
         if down(BUTTON_B) or down(BUTTON_C):
             return "growing", True
     else:
         if down(BUTTON_A):
+            if mode == "info":                              # the info screen's A is the Succudex
+                return open_dex(state, dex, "info")
             sim.water(state, t)
             return "growing", True
         if down(BUTTON_B):
@@ -211,12 +308,14 @@ def handle_buttons(state, mode, down):
 
 def remember_view(state, mode):
     """Minute wake-ups restart the app, so the page that is open has to live in
-    the saved state or the info page would close itself. Only "info" is kept:
-    the reset question and the planted splash are meant to be gone by the next
-    wake."""
-    state["view"] = "info" if mode == "info" else "growing"
+    the saved state or the info page would close itself. Only the info screen and the
+    Succudex are kept: the questions and the planted splash are meant to be gone by
+    the next wake."""
+    state["view"] = mode if mode in ("info", "dex") else "growing"
     if mode != "info":
         state["page"] = 0              # the info screen always opens on its first page
+    if mode != "dex":
+        state["cursor"] = 0            # the Succudex always opens on the current plant
 
 
 def timed_wake():
@@ -237,7 +336,9 @@ def set_refresh(full):
 
 
 def has_clock(state, mode):
-    """The info page is the one screen without the clock."""
+    """The info pages and the Succudex have no clock (nothing on them changes by the minute)."""
+    if mode in ("dex", "confirm_regrow"):
+        return False
     return not (state["phase"] == sim.PHASE_GROWING and mode == "info")
 
 
@@ -264,6 +365,8 @@ def held_at_wake(button):
 def main():
     rtc.clear_alarm()            # the alarm that woke us, if that's what did
     state, dirty = load()        # dirty: needs saving even if nothing else happens
+    dex, repaired = load_dex()
+    DEX_DIRTY[0] = repaired
     phase0 = state["phase"]
     mode = state["view"]
     quiet = timed_wake()
@@ -272,13 +375,14 @@ def main():
     if state["phase"] == sim.PHASE_GROWING and not quiet and not clock.looks_set():
         clock.sync_ntp()
     dirty = advance(state) or dirty
+    sync_dex(state, dex)          # notices a death (or a first run after an update), and a missing entry
 
     shown = [None]               # the (hour, minute) currently on the screen
 
     def show(full=False):
         hm = local_hm()
         set_refresh(full or hm[1] == 0)      # a full refresh on the hour
-        draw(frame_for(state, mode, hm))
+        draw(frame_for(state, dex, mode, hm))
         shown[0] = hm
         if WAKE_EVERY_MINUTE:
             arm_alarm(has_clock(state, mode))
@@ -288,10 +392,12 @@ def main():
     if not quiet:
         badge.poll()
         down = lambda b: badge.pressed(b) or held_at_wake(b)
-        mode, pressed = handle_buttons(state, mode, down)
+        mode, pressed = handle_buttons(state, dex, mode, down)
         if pressed:
             remember_view(state, mode)
+            sync_dex(state, dex)
             save(state)
+            flush_dex(dex)
             dirty = True
     show(full=not quiet)
 
@@ -307,11 +413,14 @@ def main():
             # once a second is plenty (it notices a death); many tiny steps
             # would only add float32 rounding noise
             dirty = advance(state) or dirty
+            sync_dex(state, dex)
             next_advance = time.ticks_add(time.ticks_ms(), 1000)
-        mode, pressed = handle_buttons(state, mode, badge.pressed)
+        mode, pressed = handle_buttons(state, dex, mode, badge.pressed)
         if pressed:
             remember_view(state, mode)
+            sync_dex(state, dex)
             save(state)
+            flush_dex(dex)
             dirty = True
             deadline = time.ticks_add(time.ticks_ms(), AWAKE_AFTER_INPUT_S * 1000)
         if pressed or (has_clock(state, mode) and local_hm() != shown[0]):
@@ -324,6 +433,7 @@ def main():
     # plant died (its random offspring seed would otherwise be rolled again).
     if dirty or state["phase"] != phase0:
         save(state)
+    flush_dex(dex)               # only if it changed: a death, a plant, a repair
     if not WAKE_EVERY_MINUTE:
         rtc.clear_alarm()
     badge.sleep()    # wakes on the alarm (or a button); the e-ink keeps the last frame

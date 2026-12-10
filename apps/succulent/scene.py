@@ -10,6 +10,7 @@ import math
 
 import seed as seedlib
 import sim
+import succudex as dexlib
 from plant import W, H, GROUND_Y, BASE_X, FORM_NAMES, build, form_of
 from seed import gene
 
@@ -66,9 +67,9 @@ def _seed_shape(seed):
 
 def welcome(hm=None):
     return (_soil()
-            + [_text("Press a button", W // 2, 62, 2, BLACK, "c"),
-               _text("to plant your seed", W // 2, 86, 1, BLACK, "c")]
-            + _hints("", "plant", "") + _clock(hm))
+            + [_text("Plant a seed", W // 2, 62, 2, BLACK, "c"),
+               _text("press A or C, or B for the Succudex", W // 2, 86, 1, BLACK, "c")]
+            + _hints("plant", "succudex", "plant") + _clock(hm))
 
 
 def seed_planted(seed, hm=None):
@@ -190,7 +191,7 @@ def info(state, hm=None, page=None):
     ops += _page_dots(n, len(pages))
     # the buttons that turn the pages: up at the top, down level with the dots
     ops += [_arrow(W - 16, 17, True), _arrow(W - 16, 148, False)]
-    return ops + _hints("water", "back", "reset")
+    return ops + _hints("succudex", "back", "reset")
 
 
 def _arrow(cx, cy, up):
@@ -233,4 +234,101 @@ def dead(state, hm=None):
     ops = build(state["seed"], sim.view(state)["size"], 0.0, 0.0, 1.0) + _soil()
     ops += [_text("Gone to seed", 8, 6, 2, BLACK, "l"),
             _text(_CAUSE.get(state.get("cause"), ""), 8, 28, 1, BLACK, "l")]
-    return ops + _hints("plant child", "", "random seed") + _clock(hm)
+    return ops + _hints("plant child", "succudex", "random seed") + _clock(hm)
+
+
+# ---- the Succudex ------------------------------------------------------------
+
+DEX_ROWS = 3                       # plants on a page
+_DEX_TOP, _DEX_ROW_H = 34, 38
+
+
+def thumbnail(seed, x, y, w, h):
+    """The plant as an adult and without fine detail, shrunk to fit a w x h box at (x, y),
+    standing on a strip of soil. Nothing is stored: it is drawn again from the seed."""
+    ops = build(seed, 1.0, 0.0, 0.0, 0.0, False)
+    half = height = 1.0
+    for op in ops:
+        pts = op[1] if op[0] == "poly" else ((op[1], op[2]), (op[3], op[4]))
+        for px, py in pts:
+            half = max(half, abs(px - BASE_X))
+            height = max(height, GROUND_Y - py)
+    ground = y + h - 5
+    k = min((w / 2.0 - 3) / half, (ground - y - 4) / height, 1.0)       # never bigger than life size, with a little margin
+    cx = x + w / 2.0
+
+    def T(px, py):                                   # leaves that droop below the ground stay in the box
+        return (round(cx + (px - BASE_X) * k, 1), round(min(y + h, ground + (py - GROUND_Y) * k), 1))
+
+    out = [("poly", [(x, y), (x + w, y), (x + w, y + h), (x, y + h)], WHITE, BLACK)]
+    for op in ops:
+        if op[0] == "poly":
+            out.append(("poly", [T(*q) for q in op[1]], op[2], op[3]))
+        else:
+            (x1, y1), (x2, y2) = T(op[1], op[2]), T(op[3], op[4])
+            out.append(("line", x1, y1, x2, y2, max(1, round(op[5] * k)), op[6]))
+    out.append(("poly", [(x, ground), (x + w, ground), (x + w, y + h), (x, y + h)], DARK, BLACK))
+    return out
+
+
+def _dex_status(e):
+    end = e["end"]
+    if end is None:
+        return "growing now"
+    days = "" if end["age_h"] is None else "%.1f days" % (end["age_h"] / 24.0)
+    cause = end["cause"]
+    if cause == "age":
+        return ("lived " + days) if days else "lived a full life"
+    if cause == "thirst":
+        return "died of thirst" + (", " + days if days else "")
+    if cause == "drowned":
+        return "drowned" + (", " + days if days else "")
+    return "uprooted" + (", " + days if days else "")
+
+
+def _dex_extra(e):
+    parts = []
+    if e["parent"]:
+        parts.append("child of #%03d" % e["parent"])
+    if e["times"] > 1:
+        parts.append("grown %d times" % e["times"])
+    return ", ".join(parts)
+
+
+def dex_screen(dex, state, hm=None):
+    """The list: three plants a page, each with a snapshot, and a frame round the selected one.
+    No clock here (`hm` is ignored), like the info pages."""
+    entries = dex["entries"]
+    ops = _soil() + [_text("Succudex", 10, 8, 2, BLACK, "l")]
+    if not entries:
+        return (ops + [_text("Nothing here yet.", W // 2, 70, 1, BLACK, "c"),
+                       _text("Every plant you grow is listed here.", W // 2, 86, 1, BLACK, "c")]
+                + _hints("", "back", ""))
+    idx = dexlib.index_of(dex, state.get("cursor", 0))
+    first = idx // DEX_ROWS * DEX_ROWS
+    ops.append(_text("%d/%d" % (idx + 1, len(entries)), W - 28, 14, 1, BLACK, "r"))
+    for r, e in enumerate(entries[first:first + DEX_ROWS]):
+        y = _DEX_TOP + r * _DEX_ROW_H
+        ops += thumbnail(e["seed"], 12, y, 64, 34)
+        ops.append(_text("#%03d  %s" % (e["n"], FORM_NAMES[form_of(e["seed"])]), 86, y + 2, 1, BLACK, "l"))
+        ops.append(_text(_dex_status(e), 86, y + 14, 1, BLACK, "l"))
+        extra = _dex_extra(e)
+        if extra:
+            ops.append(_text(extra, 86, y + 26, 1, BLACK, "l"))
+        if first + r == idx:                                          # the selected row: a 2 px frame
+            for inset in (0, 1):
+                ops.append(("poly", [(6 + inset, y - 2 + inset), (W - 26 - inset, y - 2 + inset),
+                                     (W - 26 - inset, y + 36 - inset), (6 + inset, y + 36 - inset)], None, BLACK))
+    ops += [_arrow(W - 16, 17, True), _arrow(W - 16, 148, False)]
+    return ops + _hints("regrow", "back", "mutate")
+
+
+def confirm_regrow(entry, mutate, hm=None):
+    """Asked before a plant that is growing is replaced from the Succudex."""
+    n = entry["n"] if entry else 0
+    what = ("a mutated child of #%03d" % n) if mutate else ("#%03d again" % n)
+    return (_soil()
+            + [_text("Replace plant?", W // 2, 48, 2, BLACK, "c"),
+               _text("Grow %s." % what, W // 2, 78, 1, BLACK, "c"),
+               _text("Your current plant will be uprooted.", W // 2, 92, 1, BLACK, "c")]
+            + _hints("replace", "keep", ""))

@@ -10,6 +10,7 @@ import plant
 import scene
 import seed as seedlib
 import sim
+import succudex
 
 H = 3600
 
@@ -637,6 +638,254 @@ class InfoPageTests(unittest.TestCase):
             bar_x = [op[1][0][0] for op in ops
                      if op[0] == "poly" and len(op[1]) == 4 and op[2] == scene.WHITE and op[3] == scene.BLACK][0]   # a bar's left edge
             self.assertIn((note, bar_x, "l"), texts)                  # lined up with the bars
+
+
+class SuccudexTests(unittest.TestCase):
+    def a_dex(self, count=3):
+        dex = succudex.new()
+        for n in range(count):
+            e = succudex.record(dex, a_seed_of_form(n % 5, n + 10), 1000 + n)
+            succudex.finish(dex, e["seed"], 100 + n, "age")
+        return dex
+
+    def test_each_new_seed_gets_the_next_number_and_the_same_seed_is_counted_again(self):
+        dex = succudex.new()
+        a = succudex.record(dex, a_seed(1), 100)
+        b = succudex.record(dex, a_seed(2), 200)
+        self.assertEqual((a["n"], b["n"]), (1, 2))
+        again = succudex.record(dex, a_seed(1), 300)
+        self.assertIs(again, a)
+        self.assertEqual(a["times"], 2)
+        self.assertEqual(len(dex["entries"]), 2)
+
+    def test_the_dex_follows_a_plants_life(self):
+        sd = a_seed_of_form(plant.COLUMN)
+        st = sim.plant(sim.new_state(), sd, 0)
+        dex = succudex.new()
+        self.assertTrue(succudex.sync(dex, st, 0))                       # planted: an open entry
+        self.assertEqual((dex["entries"][0]["n"], dex["entries"][0]["end"]), (1, None))
+        self.assertFalse(succudex.sync(dex, st, 0))                      # nothing new: no change
+        sim.tick(st, 14 * 24 * H)                                        # it dies
+        self.assertEqual(st["phase"], sim.PHASE_DEAD)
+        self.assertTrue(succudex.sync(dex, st, 14 * 24 * H))
+        end = dex["entries"][0]["end"]
+        self.assertEqual(end["cause"], st["cause"] or "age")
+        self.assertAlmostEqual(end["age_h"], st["age_h"], delta=0.06)
+        self.assertFalse(succudex.sync(dex, st, 14 * 24 * H))
+
+    def test_a_plant_missing_from_the_dex_is_added_when_it_is_next_seen(self):
+        st = grown(a_seed(5), 30)                                        # a plant from before the Succudex existed
+        dex = succudex.new()
+        succudex.sync(dex, st, 99)
+        self.assertEqual(dex["entries"][0]["seed"], st["seed"])
+        self.assertIsNone(dex["entries"][0]["end"])
+        dead = grown(a_seed(6), 14 * 24)                                 # one that died without ever being recorded
+        succudex.sync(dex, dead, 99)
+        self.assertEqual(len(dex["entries"]), 2)
+        self.assertIsNotNone(dex["entries"][1]["end"])
+        self.assertEqual([e["end"] is None for e in dex["entries"]], [False, False])   # the first is no longer "growing"
+
+    def test_only_one_plant_is_growing_at_a_time(self):
+        dex = succudex.new()
+        succudex.record(dex, a_seed(1), 0)
+        succudex.record(dex, a_seed(2), 0)                               # two claim to be growing
+        succudex.sync(dex, grown(a_seed(2), 10), 0)
+        self.assertEqual([e["end"] is None for e in dex["entries"]], [False, True])
+        self.assertEqual(dex["entries"][0]["end"]["cause"], succudex.UPROOTED)
+
+    def test_regrowing_exactly_gives_the_identical_plant_and_counts_it(self):
+        dex = self.a_dex(3)
+        entry = dex["entries"][1]
+        st = sim.new_state()
+        succudex.regrow(st, dex, entry, False, 5000)
+        self.assertEqual(st["phase"], sim.PHASE_GROWING)
+        self.assertEqual(st["seed"], entry["seed"])                       # genes, form and layout
+        self.assertEqual(plant.build(st["seed"], 1.0), plant.build(entry["seed"], 1.0))
+        self.assertEqual((entry["times"], entry["end"]), (2, None))
+        self.assertEqual(len(dex["entries"]), 3)
+
+    def test_regrowing_mutated_gives_a_new_entry_that_remembers_its_parent(self):
+        dex = self.a_dex(3)
+        entry = dex["entries"][0]
+        st = sim.new_state()
+        child = succudex.regrow(st, dex, entry, True, 5000, rand=random.Random(4).random)
+        self.assertNotEqual(child["seed"], entry["seed"])
+        self.assertEqual((child["n"], child["parent"]), (4, entry["n"]))
+        self.assertEqual(st["seed"], child["seed"])
+        self.assertEqual(entry["times"], 1)
+        self.assertTrue(seedlib.is_valid(child["seed"]))
+
+    def test_replacing_a_growing_plant_uproots_it_first(self):
+        dex = succudex.new()
+        st = grown(a_seed(1), 50)
+        succudex.sync(dex, st, 0)
+        target = succudex.record(dex, a_seed(2), 0)
+        target["end"] = {"age_h": 80.0, "cause": "age"}
+        succudex.regrow(st, dex, target, False, 9000)
+        first = dex["entries"][0]
+        self.assertEqual(first["end"]["cause"], succudex.UPROOTED)
+        self.assertAlmostEqual(first["end"]["age_h"], 50.0, delta=0.1)
+        self.assertIsNone(target["end"])
+        self.assertEqual(st["generation"], 2)                              # sim.plant counts generations
+
+    def test_planting_after_a_death_records_a_child_or_a_random_plant(self):
+        dex = succudex.new()
+        st = grown(a_seed(3), 14 * 24)
+        succudex.sync(dex, st, 0)
+        succudex.plant_next(st, dex, 99, offspring=True)
+        child = dex["entries"][-1]
+        self.assertEqual(child["parent"], 1)
+        self.assertIsNone(child["end"])
+        st2 = grown(a_seed(4), 14 * 24)
+        succudex.sync(dex, st2, 0)
+        succudex.plant_next(st2, dex, 99, offspring=False)
+        self.assertIsNone(dex["entries"][-1]["parent"])                  # a random seed has no parent
+
+    def test_resetting_keeps_the_entry_as_uprooted(self):
+        dex = succudex.new()
+        st = grown(a_seed(1), 40)
+        succudex.sync(dex, st, 0)
+        succudex.uproot(st, dex)
+        self.assertEqual(st, sim.new_state())
+        self.assertEqual(dex["entries"][0]["end"]["cause"], succudex.UPROOTED)
+        self.assertFalse(succudex.sync(dex, st, 0))
+
+    def test_the_dex_is_capped_and_never_drops_the_growing_plant_or_reuses_a_number(self):
+        dex = succudex.new()
+        for n in range(succudex.MAX_ENTRIES + 15):
+            e = succudex.record(dex, a_seed(n), n)
+            if n < succudex.MAX_ENTRIES + 14:
+                succudex.finish(dex, e["seed"], 10, "age")
+        self.assertEqual(len(dex["entries"]), succudex.MAX_ENTRIES)
+        self.assertIsNone(dex["entries"][-1]["end"])                        # the growing one is there
+        self.assertEqual(dex["entries"][0]["n"], 16)                        # the 15 oldest went
+        self.assertEqual(dex["next"], succudex.MAX_ENTRIES + 16)
+
+    def test_stepping_through_the_list_wraps_round(self):
+        dex = self.a_dex(4)
+        self.assertEqual(succudex.step(dex, 4, 1), 1)
+        self.assertEqual(succudex.step(dex, 1, -1), 4)
+        self.assertEqual(succudex.step(dex, 2, 1), 3)
+        self.assertEqual(succudex.index_of(dex, 999), 3)                    # an unknown number: the newest
+        self.assertEqual(succudex.step(succudex.new(), 0, 1), 0)
+
+    def test_a_dex_survives_a_json_round_trip_and_junk_is_repaired(self):
+        import json
+        dex = self.a_dex(5)
+        self.assertEqual(succudex.sanitize(json.loads(json.dumps(dex))), dex)
+        for junk in (None, "x", [], 7, {}, {"entries": "no"}, {"entries": None}, {"entries": {"n": 1}}):
+            self.assertEqual(succudex.sanitize(junk), succudex.new(), repr(junk))
+
+    def test_bad_entries_are_dropped_and_good_ones_kept(self):
+        dex = self.a_dex(3)
+        saved = json_copy(dex)
+        saved["entries"][1]["seed"] = "broken"
+        saved["entries"].append({"n": "two"})
+        saved["entries"].append(None)
+        saved["entries"].append(dict(saved["entries"][0]))               # a duplicate number
+        out = succudex.sanitize(saved)
+        self.assertEqual([e["n"] for e in out["entries"]], [1, 3])
+        self.assertGreaterEqual(out["next"], 4)
+
+    def test_random_junk_never_raises(self):
+        rnd = random.Random(1)
+        base = json_copy(self.a_dex(4))
+        for _ in range(400):
+            bad = json_copy(base)
+            e = rnd.choice(bad["entries"])
+            key = rnd.choice(["n", "seed", "born", "times", "parent", "end"])
+            e[key] = rnd.choice([None, "x", -5, 3.5e300, float("nan"), [], {}, True, {"age_h": "a", "cause": 3}])
+            out = succudex.sanitize(bad if rnd.random() < 0.9 else rnd.choice([None, [], "x", {"entries": 5}]))
+            self.assertIsInstance(out["entries"], list)
+            scene.dex_screen(out, dict(sim.new_state(), cursor=rnd.randrange(0, 9)))
+
+
+def json_copy(x):
+    import json
+    return json.loads(json.dumps(x))
+
+
+class SuccudexScreenTests(unittest.TestCase):
+    def a_dex(self, count):
+        dex = succudex.new()
+        for n in range(count):
+            e = succudex.record(dex, a_seed_of_form(n % 5, n + 30), 1000 + n)
+            if n < count - 1:
+                succudex.finish(dex, e["seed"], 60 + n * 10, ["age", "thirst", "drowned", succudex.UPROOTED][n % 4])
+        return dex
+
+    def texts(self, ops):
+        return [op[1] for op in ops if op[0] == "text"]
+
+    def test_thumbnails_stay_inside_their_box_for_every_form(self):
+        for form in range(5):
+            for n in range(30):
+                x, y, w, h = 12, 34, 64, 34
+                for op in scene.thumbnail(a_seed_of_form(form, n), x, y, w, h):
+                    pts = op[1] if op[0] == "poly" else [(op[1], op[2]), (op[3], op[4])]
+                    for px, py in pts:
+                        self.assertTrue(x - 0.5 <= px <= x + w + 0.5 and y - 0.5 <= py <= y + h + 0.5,
+                                        (form, n, op[0], px, py))
+
+    def test_a_low_detail_plant_has_the_same_shape_with_fewer_marks(self):
+        sd = dict(a_seed_of_form(plant.ROSETTE, 4), spikes=255)
+        full, low = plant.build(sd, 1.0), plant.build(sd, 1.0, 0.0, 0.0, 0.0, False)
+        polys = lambda ops: [op for op in ops if op[0] == "poly"]
+        self.assertEqual(polys(full), polys(low))
+        self.assertLess(len(low), len(full) / 2)                              # all the spines are gone
+
+    def test_the_list_shows_three_plants_a_page_and_frames_the_selected_one(self):
+        dex = self.a_dex(8)
+        st = dict(sim.new_state(), cursor=5)                                  # the 5th entry: on the second page
+        ops = scene.dex_screen(dex, st)
+        shown = [t for t in self.texts(ops) if t.startswith("#")]
+        self.assertEqual([t[:4] for t in shown], ["#004", "#005", "#006"])
+        frame = [op for op in ops if op[0] == "poly" and op[2] is None]
+        self.assertEqual(len(frame), 2)                                       # a two-pixel frame
+        self.assertIn("5/8", self.texts(ops))
+        self.assertEqual([t for t in self.texts(ops) if t in ("regrow", "back", "mutate")], ["regrow", "back", "mutate"])
+        last = scene.dex_screen(dex, dict(st, cursor=8))
+        self.assertEqual([t[:4] for t in self.texts(last) if t.startswith("#")], ["#007", "#008"])
+        self.assertIn("growing now", self.texts(last))
+
+    def test_each_row_says_how_the_plant_ended_and_where_it_came_from(self):
+        dex = self.a_dex(4)
+        dex["entries"][1]["parent"] = 1
+        dex["entries"][1]["times"] = 3
+        texts = self.texts(scene.dex_screen(dex, dict(sim.new_state(), cursor=1)))
+        self.assertTrue(any(t.startswith("lived ") for t in texts))
+        self.assertTrue(any(t.startswith("died of thirst") for t in texts))
+        self.assertIn("child of #001, grown 3 times", texts)
+
+    def test_an_empty_dex_and_an_unknown_cursor_still_draw(self):
+        empty = scene.dex_screen(succudex.new(), sim.new_state())
+        self.assertIn("Nothing here yet.", self.texts(empty))
+        scene.dex_screen(self.a_dex(5), dict(sim.new_state(), cursor=12345))
+
+    def test_the_question_names_the_plant_and_the_kind_of_regrow(self):
+        dex = self.a_dex(3)
+        entry = dex["entries"][1]
+        exact = self.texts(scene.confirm_regrow(entry, False))
+        mutated = self.texts(scene.confirm_regrow(entry, True))
+        self.assertIn("Grow #002 again.", exact)
+        self.assertIn("Grow a mutated child of #002.", mutated)
+        self.assertEqual([t for t in exact if t in ("replace", "keep")], ["replace", "keep"])
+
+    def test_the_button_labels_lead_to_the_succudex(self):
+        st = grown(a_seed(2), 30)
+        dead = grown(a_seed(2), 14 * 24)
+        labels = lambda ops: [t for t in self.texts(ops) if t in ("succudex", "plant", "plant child", "random seed", "back", "reset", "water")]
+        self.assertEqual(labels(scene.welcome((1, 2))), ["plant", "succudex", "plant"])
+        self.assertEqual(labels(scene.dead(dead, (1, 2))), ["plant child", "succudex", "random seed"])
+        self.assertEqual(labels(scene.info(st)), ["succudex", "back", "reset"])
+        self.assertEqual(labels(scene.growing(st, (1, 2))), ["water", "reset"])      # unchanged ("info" is not in my filter)
+
+    def test_the_saved_view_can_be_the_succudex_in_any_phase(self):
+        for phase_state in (sim.new_state(), grown(a_seed(1), 20), grown(a_seed(1), 14 * 24)):
+            saved = dict(phase_state, view="dex", cursor=3)
+            out = sim.sanitize(json_copy(saved))
+            self.assertEqual((out["view"], out["cursor"]), ("dex", 3), phase_state["phase"])
+        self.assertEqual(sim.sanitize(dict(sim.new_state(), view="info"))["view"], "growing")   # info needs a plant
 
 
 class SceneTests(unittest.TestCase):

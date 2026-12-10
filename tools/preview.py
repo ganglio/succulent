@@ -8,6 +8,7 @@
     python tools/preview.py forms [TAG]        the five growth forms, six plants each (TAG names the PNG)
     python tools/preview.py formgrowth [TAG]   one plant per form: sprout, adult, fading
     python tools/preview.py infopages          every page of the info screen
+    python tools/preview.py succudex           the Succudex: its list pages and the "replace plant?" question
     python tools/preview.py early [TAG]        the first days of three plants (TAG names the PNG)
     python tools/preview.py lowflowers [TAG]   low, flowering plants (TAG names the PNG)
     python tools/preview.py screens            every UI screen
@@ -29,6 +30,7 @@ import plant  # noqa: E402
 import scene  # noqa: E402
 import seed as seedlib  # noqa: E402
 import sim  # noqa: E402
+import succudex  # noqa: E402
 
 W, H = plant.W, plant.H
 SHADE = (0, 85, 170, 255)
@@ -261,6 +263,34 @@ def cmd_infopages():
     save(sheet([render(scene.info(st, page=i), 1) for i in range(n)], 3, zoom=1), "infopages.png")
 
 
+def sample_dex(count=8):
+    """A believable history: plants of every form that ended in different ways, one regrown, one a
+    child, and the last still growing."""
+    rnd = random.Random(11)
+    dex = succudex.new()
+    ends = [("age", 6.4), ("thirst", 2.9), ("age", 7.1), (succudex.UPROOTED, 1.2),
+            ("drowned", 3.0), ("age", 5.5), ("age", 6.8)]
+    for i in range(count):
+        sd = seedlib.random_seed(rnd.random)
+        sd["form"] = seedlib.FORMS[i % 5]
+        e = succudex.record(dex, sd, 1796000000 + i * 700000, parent=(3 if i == 5 else None))
+        if i < count - 1:
+            cause, days = ends[i % len(ends)]
+            succudex.finish(dex, sd, days * 24, cause)
+    dex["entries"][2]["times"] = 3
+    return dex
+
+
+def cmd_succudex():
+    dex = sample_dex()
+    base = dict(sim.new_state(), phase=sim.PHASE_GROWING)
+    frames = [render(scene.dex_screen(dex, dict(base, cursor=2)), 2),
+              render(scene.dex_screen(dex, dict(base, cursor=5)), 2),
+              render(scene.dex_screen(dex, dict(base, cursor=8)), 2),
+              render(scene.confirm_regrow(dex["entries"][2], True), 2)]
+    save(sheet(frames, 2, zoom=2), "succudex.png")
+
+
 def cmd_screens():
     sd = seedlib.random_seed(random.Random(7).random)
     st = sim.plant(sim.new_state(), sd, 0)
@@ -282,6 +312,7 @@ if __name__ == "__main__":
      "early": lambda: cmd_early(args[0] if args else ""),
      "forms": lambda: cmd_forms(args[0] if args else ""),
      "infopages": cmd_infopages,
+     "succudex": cmd_succudex,
      "formgrowth": lambda: cmd_formgrowth(args[0] if args else ""),
      "lowflowers": lambda: cmd_lowflowers(args[0] if args else ""),
      "screens": cmd_screens}[cmd]()

@@ -38,8 +38,9 @@ def new_state():
         "died_at": 0,
         "generation": 0,
         "waterings": 0,
-        "view": "growing",    # which page was open: "growing" or "info"
+        "view": "growing",    # which screen was open: "growing", "info" or "dex"
         "page": 0,            # which page of the info screen was open
+        "cursor": 0,          # which Succudex entry (its number) was selected
     }
 
 
@@ -47,10 +48,10 @@ def new_state():
 
 _PHASES = (PHASE_NEW, PHASE_GROWING, PHASE_DEAD)
 _CAUSES = ("age", "thirst", "drowned")
-_VIEWS = ("growing", "info")
+_VIEWS = ("growing", "info", "dex")
 _FLOATS = (("age_h", 1e6), ("bio_h", 1e6), ("dry_h", 1e6), ("drown_h", 1e6), ("water", 1.0))
 _INTS = (("planted_at", 1e12), ("last_tick", 1e12), ("died_at", 1e12),
-         ("generation", 1e9), ("waterings", 1e9), ("page", 1000))
+         ("generation", 1e9), ("waterings", 1e9), ("page", 1000), ("cursor", 1e9))
 
 
 def sanitize(raw):
@@ -72,6 +73,9 @@ def _sanitize(raw):
         raise ValueError("unusable state")
     st = new_state()
     if raw["phase"] == PHASE_NEW:
+        # nothing is planted, but the Succudex can be open (a plant can be chosen from it)
+        st["view"] = "dex" if raw.get("view") == "dex" else "growing"
+        st["cursor"] = int(seedlib.number(raw.get("cursor", 0), 0, 1e9)) if st["view"] == "dex" else 0
         return st
     st["phase"] = raw["phase"]
     for key, hi in _FLOATS:

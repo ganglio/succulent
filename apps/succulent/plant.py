@@ -333,10 +333,12 @@ def _form_cluster(g, rng, items, tips, base_fill, alt_fill):
         tips.append((x + math.sin(tilt) * h * 0.95, y + math.cos(tilt) * h * 0.95, 0.0))
 
 
-def build(seed, size, droop=0.0, bloom=0.0, fade=0.0):
+def build(seed, size, droop=0.0, bloom=0.0, fade=0.0, detail=True):
     """droop: 0..1 water wilt, every leaf sags. bloom: 0..1 flowering progress.
     fade: 0..1 dying. Leaves sag and bleach to white from the outside in, so
-    that at fade == 1 every piece is white (the moment the plant dies)."""
+    that at fade == 1 every piece is white (the moment the plant dies).
+    detail=False leaves out the fine lines (spines, ribs): for thumbnails, where
+    they would be invisible and a spiky rosette would be thousands of shapes."""
     g = lambda name: gene(seed, name)
     rng = Rng(seed)
 
@@ -527,6 +529,8 @@ def build(seed, size, droop=0.0, bloom=0.0, fade=0.0):
         if it[1] > vis:
             continue
         _, th, poly, fill, sp, ang, sway = it
+        if not detail:
+            sp = []
         # A leaf grows to full size over GROW_IN once its turn comes, quickly at
         # first (square root), instead of appearing full size.
         grow = math.sqrt(_clamp01((vis - th) / GROW_IN))
