@@ -48,20 +48,28 @@ def get(dex, n):
     return None
 
 
-def index_of(dex, n):
-    """Position of entry number `n`; the newest entry if there is no such number."""
-    for i, e in enumerate(dex["entries"]):
+def newest_first(dex):
+    """The entries in the order the list shows them: the newest plant on top. (They are stored oldest
+    first; showing the newest first means that when the dex is full and drops its oldest plant, that
+    happens out of sight at the bottom, not at the top.)"""
+    return list(reversed(dex["entries"]))
+
+
+def position(dex, n):
+    """Where entry number `n` sits in the list (0 is the top, the newest); the top if there is no such number."""
+    for i, e in enumerate(newest_first(dex)):
         if e["n"] == n:
             return i
-    return len(dex["entries"]) - 1
+    return 0
 
 
 def step(dex, n, direction):
-    """The number of the entry `direction` (+1 / -1) places from entry `n`, wrapping round."""
-    entries = dex["entries"]
-    if not entries:
+    """The number of the entry `direction` places down the list from entry `n` (+1 is one down, to an
+    older plant; -1 is one up, to a newer one), wrapping round."""
+    shown = newest_first(dex)
+    if not shown:
         return 0
-    return entries[(index_of(dex, n) + direction) % len(entries)]["n"]
+    return shown[(position(dex, n) + direction) % len(shown)]["n"]
 
 
 def current(dex):

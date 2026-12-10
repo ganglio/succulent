@@ -284,9 +284,9 @@ def sample_dex(count=8):
 def cmd_succudex():
     dex = sample_dex()
     base = dict(sim.new_state(), phase=sim.PHASE_GROWING)
-    frames = [render(scene.dex_screen(dex, dict(base, cursor=2)), 2),
-              render(scene.dex_screen(dex, dict(base, cursor=5)), 2),
-              render(scene.dex_screen(dex, dict(base, cursor=8)), 2),
+    frames = [render(scene.dex_screen(dex, dict(base, cursor=8)), 2),          # opens on the growing plant, newest on top
+              render(scene.dex_screen(dex, dict(base, cursor=4)), 2),
+              render(scene.dex_screen(dex, dict(base, cursor=1)), 2),
               render(scene.confirm_regrow(dex["entries"][2], True), 2)]
     save(sheet(frames, 2, zoom=2), "succudex.png")
 

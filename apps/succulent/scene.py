@@ -296,15 +296,15 @@ def _dex_extra(e):
 
 
 def dex_screen(dex, state, hm=None):
-    """The list: three plants a page, each with a snapshot, and a frame round the selected one.
-    No clock here (`hm` is ignored), like the info pages."""
-    entries = dex["entries"]
+    """The list, newest plant first: three plants a page, each with a snapshot, and a frame round
+    the selected one. No clock here (`hm` is ignored), like the info pages."""
+    entries = dexlib.newest_first(dex)                       # the newest plant on top
     ops = _soil() + [_text("Succudex", 10, 8, 2, BLACK, "l")]
     if not entries:
         return (ops + [_text("Nothing here yet.", W // 2, 70, 1, BLACK, "c"),
                        _text("Every plant you grow is listed here.", W // 2, 86, 1, BLACK, "c")]
                 + _hints("", "back", ""))
-    idx = dexlib.index_of(dex, state.get("cursor", 0))
+    idx = dexlib.position(dex, state.get("cursor", 0))
     first = idx // DEX_ROWS * DEX_ROWS
     ops.append(_text("%d/%d" % (idx + 1, len(entries)), W - 28, 14, 1, BLACK, "r"))
     for r, e in enumerate(entries[first:first + DEX_ROWS]):

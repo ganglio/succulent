@@ -761,13 +761,32 @@ class SuccudexTests(unittest.TestCase):
         self.assertEqual(dex["entries"][0]["n"], 16)                        # the 15 oldest went
         self.assertEqual(dex["next"], succudex.MAX_ENTRIES + 16)
 
-    def test_stepping_through_the_list_wraps_round(self):
-        dex = self.a_dex(4)
-        self.assertEqual(succudex.step(dex, 4, 1), 1)
-        self.assertEqual(succudex.step(dex, 1, -1), 4)
-        self.assertEqual(succudex.step(dex, 2, 1), 3)
-        self.assertEqual(succudex.index_of(dex, 999), 3)                    # an unknown number: the newest
+    def test_the_list_is_newest_first_and_stepping_goes_down_to_older_plants(self):
+        dex = self.a_dex(4)                                                     # numbers 1..4, #4 is the newest
+        self.assertEqual([e["n"] for e in succudex.newest_first(dex)], [4, 3, 2, 1])
+        self.assertEqual(succudex.step(dex, 4, 1), 3)                           # one down the list: an older plant
+        self.assertEqual(succudex.step(dex, 3, -1), 4)                          # one up: a newer one
+        self.assertEqual(succudex.step(dex, 1, 1), 4)                           # off the bottom: wraps to the top
+        self.assertEqual(succudex.step(dex, 4, -1), 1)                          # off the top: wraps to the bottom
+        self.assertEqual(succudex.position(dex, 4), 0)
+        self.assertEqual(succudex.position(dex, 1), 3)
+        self.assertEqual(succudex.position(dex, 999), 0)                        # an unknown number: the top
+        self.assertEqual(succudex.step(dex, 999, 1), 3)
         self.assertEqual(succudex.step(succudex.new(), 0, 1), 0)
+
+    def test_when_the_dex_is_full_the_oldest_plant_drops_off_the_bottom_of_the_list(self):
+        dex = succudex.new()
+        for n in range(succudex.MAX_ENTRIES):
+            e = succudex.record(dex, a_seed(n), n)
+            succudex.finish(dex, e["seed"], 10, "age")
+        shown = [e["n"] for e in succudex.newest_first(dex)]
+        self.assertEqual((shown[0], shown[-1]), (succudex.MAX_ENTRIES, 1))
+        succudex.record(dex, a_seed(1000), 99)                                  # one more
+        shown = [e["n"] for e in succudex.newest_first(dex)]
+        self.assertEqual(len(shown), succudex.MAX_ENTRIES)
+        self.assertEqual(shown[0], succudex.MAX_ENTRIES + 1)                    # the new one is on top...
+        self.assertEqual(shown[1], succudex.MAX_ENTRIES)                        # ...the rest have not moved down a place
+        self.assertEqual(shown[-1], 2)                                          # and #1 went, from the bottom
 
     def test_a_dex_survives_a_json_round_trip_and_junk_is_repaired(self):
         import json
@@ -835,27 +854,36 @@ class SuccudexScreenTests(unittest.TestCase):
         self.assertLess(len(low), len(full) / 2)                              # all the spines are gone
 
     def test_the_list_shows_three_plants_a_page_and_frames_the_selected_one(self):
-        dex = self.a_dex(8)
-        st = dict(sim.new_state(), cursor=5)                                  # the 5th entry: on the second page
+        dex = self.a_dex(8)                                                   # #8 is the newest, and growing
+        top = scene.dex_screen(dex, dict(sim.new_state(), cursor=8))
+        self.assertEqual([t[:4] for t in self.texts(top) if t.startswith("#")], ["#008", "#007", "#006"])   # newest on top
+        self.assertIn("1/8", self.texts(top))
+        texts = self.texts(top)
+        header = [i for i, t in enumerate(texts) if t.startswith("#008")][0]
+        self.assertEqual(texts[header + 1], "growing now")                      # the first row is the plant that is growing
+        st = dict(sim.new_state(), cursor=5)                                  # #5 is fourth down the list: the second page
         ops = scene.dex_screen(dex, st)
         shown = [t for t in self.texts(ops) if t.startswith("#")]
-        self.assertEqual([t[:4] for t in shown], ["#004", "#005", "#006"])
+        self.assertEqual([t[:4] for t in shown], ["#005", "#004", "#003"])
         frame = [op for op in ops if op[0] == "poly" and op[2] is None]
         self.assertEqual(len(frame), 2)                                       # a two-pixel frame
-        self.assertIn("5/8", self.texts(ops))
+        self.assertIn("4/8", self.texts(ops))
         self.assertEqual([t for t in self.texts(ops) if t in ("regrow", "back", "mutate")], ["regrow", "back", "mutate"])
-        last = scene.dex_screen(dex, dict(st, cursor=8))
-        self.assertEqual([t[:4] for t in self.texts(last) if t.startswith("#")], ["#007", "#008"])
-        self.assertIn("growing now", self.texts(last))
+        last = scene.dex_screen(dex, dict(st, cursor=1))                      # the oldest, at the very bottom
+        self.assertEqual([t[:4] for t in self.texts(last) if t.startswith("#")], ["#002", "#001"])
+        self.assertIn("8/8", self.texts(last))
 
     def test_each_row_says_how_the_plant_ended_and_where_it_came_from(self):
-        dex = self.a_dex(4)
+        dex = self.a_dex(4)                      # #1 lived, #2 died of thirst, #3 drowned, #4 is growing
         dex["entries"][1]["parent"] = 1
         dex["entries"][1]["times"] = 3
-        texts = self.texts(scene.dex_screen(dex, dict(sim.new_state(), cursor=1)))
-        self.assertTrue(any(t.startswith("lived ") for t in texts))
+        texts = self.texts(scene.dex_screen(dex, dict(sim.new_state(), cursor=4)))      # the top page: #4, #3, #2
+        self.assertIn("growing now", texts)
+        self.assertTrue(any(t.startswith("drowned") for t in texts))
         self.assertTrue(any(t.startswith("died of thirst") for t in texts))
         self.assertIn("child of #001, grown 3 times", texts)
+        bottom = self.texts(scene.dex_screen(dex, dict(sim.new_state(), cursor=1)))     # the last page: #1
+        self.assertTrue(any(t.startswith("lived ") for t in bottom))
 
     def test_an_empty_dex_and_an_unknown_cursor_still_draw(self):
         empty = scene.dex_screen(succudex.new(), sim.new_state())

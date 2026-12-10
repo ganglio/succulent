@@ -10,7 +10,7 @@ stays up for a few seconds to take input.
 
 Buttons:  A water (or "plant child" after a death)   B info / back, UP/DOWN turn the pages of the info screen
           C reset (asks first; after a death: plant a random seed)
-          On the info screen A opens the Succudex (every plant ever grown: A regrows the
+          On the info screen A opens the Succudex (every plant ever grown, newest first: A regrows the
           selected one, C regrows a mutated child, UP/DOWN choose, B goes back); it is
           also B on the welcome and death screens.
 """
@@ -219,8 +219,8 @@ def regrow_now(state, dex, entry, mutate):
 
 
 def handle_dex(state, dex, down):
-    """The Succudex: UP/DOWN move through the plants, A regrows the selected one exactly,
-    C regrows a mutated child of it, B goes back."""
+    """The Succudex (newest plant on top): UP/DOWN move up and down the list, A regrows the
+    selected plant exactly, C regrows a mutated child of it, B goes back."""
     if down(BUTTON_B):
         return DEX_BACK[0], True
     entries = dex["entries"]

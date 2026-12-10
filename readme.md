@@ -33,7 +33,8 @@ form and how it ended (lived N days, died of thirst, drowned, uprooted, or growi
 if it is a mutated child of another plant or has been grown more than once. Open it from the info
 screen (**A**), or with **B** on the welcome and death screens.
 
-- **UP / DOWN** move the selection (three plants a page, wrapping round) and **B** goes back.
+- The newest plant is on top. **UP / DOWN** move the selection up (newer) and down (older), three plants a
+  page, wrapping round, and **B** goes back. It opens on the plant that is growing, at the top.
 - **A** regrows the selected plant exactly: the same genes, form and layout, so it is the same plant.
 - **C** regrows a mutated child of it, which is a new entry that remembers its parent.
 - If a plant is growing, either asks "Replace plant?" first; the old one is recorded as uprooted.
@@ -41,7 +42,8 @@ screen (**A**), or with **B** on the welcome and death screens.
 Nothing visual is stored: a snapshot is the plant drawn again from its seed, as an adult and without the
 fine detail (spines, ribs), scaled into a small box. The Succudex lives in `/state/succudex.json`, apart
 from the plant's state, and holds up to 60 plants (about 25 KB, six flash blocks); beyond that the oldest
-finished ones are dropped, never the one that is growing. It is only written when a plant is planted or
+finished ones are dropped, never the one that is growing. Because the newest is on top, that happens at
+the bottom of the list, out of sight, and the plants above never shift. It is only written when a plant is planted or
 ends. It is kept in step with the plant on every start (a death noticed during sleep is recorded then),
 and a damaged file loses only the entries that can't be read. Plants from before the Succudex existed
 are not in it: it starts with the plant that is growing when you update.
