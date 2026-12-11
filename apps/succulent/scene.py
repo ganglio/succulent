@@ -78,8 +78,8 @@ def seed_planted(seed, hm=None):
     return (_soil()
             + [("poly", mound, DARK, BLACK), ("poly", _seed_shape(seed), LIGHT, BLACK),
                _text("Seed planted", W // 2, 40, 2, BLACK, "c"),
-               _text("Water it with A", W // 2, 66, 1, BLACK, "c")]
-            + _hints("water", "info", "reset") + _clock(hm))
+               _text("A is for water and fertiliser", W // 2, 66, 1, BLACK, "c")]
+            + _hints("care", "info", "reset") + _clock(hm))
 
 
 def _can(x, y):
@@ -102,15 +102,48 @@ def _water_bar(level, x=32, y=11, w=44, h=7):
     return ops
 
 
-def growing(state, hm=None):
+def _fert_icon(x, y):
+    """A little fertiliser sack with a plus, about 15 x 14 px."""
+    P = lambda pts: [(x + px, y + py) for px, py in pts]
+    return [("poly", P([(3, 0), (11, 0), (12, 3), (14, 7), (14, 13), (0, 13), (0, 7), (2, 3)]), BLACK, None),
+            ("line", x + 7, y + 6, x + 7, y + 11, 2, WHITE),
+            ("line", x + 4.5, y + 8.5, x + 9.5, y + 8.5, 2, WHITE)]
+
+
+def _left_text(seconds):
+    m = max(1, (int(seconds) + 59) // 60)
+    return "%dh%02d" % (m // 60, m % 60) if m >= 60 else "%dm" % m
+
+
+def growing(state, hm=None, fert_left=0):
+    """`fert_left` is the seconds of fertiliser still working (0: none). While it works the
+    plant page shows a sack icon with how much is left, and A is plain "water" again."""
     v = sim.view(state)
     ops = build(state["seed"], v["size"], v["droop"], v["bloom"], v["fade"]) + _soil()
     ops += _can(6, 5) + _water_bar(v["water"])
+    if fert_left > 0:
+        ops += _fert_icon(84, 5)
+        ops.append(_text("%dx %s" % (sim.FERT_FACTOR, _left_text(fert_left)), 103, 8, 1, BLACK, "l"))
     day = int(state["age_h"] // 24) + 1
     ops.append(_text("Day %d" % day, W - 8, 36, 1, BLACK, "r"))
     if v["water"] < 0.2:
         ops.append(_text("thirsty!", W - 8, 48, 1, BLACK, "r"))
-    return ops + _hints("water", "info", "reset") + _clock(hm)
+    return ops + _hints("water" if fert_left > 0 else "care", "info", "reset") + _clock(hm)
+
+
+def care(state, hm=None):
+    """The care screen: water, or fertilise (only offered while no fertiliser is working).
+    No clock (`hm` is ignored), like the other screens that are looked at briefly."""
+    v = sim.view(state)
+    ops = _soil() + _can(6, 5) + _water_bar(v["water"]) + [
+        _text("Care", 10, 28, 2, BLACK, "l"),
+        _text("A  Water", 10, 62, 1, BLACK, "l"),
+        _text("a drink for the plant: +%d%% water." % int(sim.WATER_DOSE * 100), 10, 76, 1, BLACK, "l"),
+        _text("C  Fertilise", 10, 96, 1, BLACK, "l"),
+        _text("%dx faster for %d hours: it grows," % (sim.FERT_FACTOR, sim.FERT_DURATION_S // 3600), 10, 110, 1, BLACK, "l"),
+        _text("drinks and ages %dx as fast." % sim.FERT_FACTOR, 10, 124, 1, BLACK, "l"),
+        _text("Not again until it has worn off.", 10, 138, 1, BLACK, "l")]
+    return ops + _hints("water", "back", "fertilise")
 
 
 # The info screen is a few fixed pages (not a scrolling list: every press is one

@@ -8,7 +8,8 @@ the saved state (see sim.py): on every start we load it, catch the simulation up
 to the RTC and draw one frame. A button wake (or a launch from the menu) also
 stays up for a few seconds to take input.
 
-Buttons:  A water (or "plant child" after a death)   B info / back, UP/DOWN turn the pages of the info screen
+Buttons:  A care (water or fertilise; plain "water" while fertiliser is working; "plant child" after a
+          death)   B info / back, UP/DOWN turn the pages of the info screen
           C reset (asks first; after a death: plant a random seed)
           On the info screen A opens the Succudex (every plant ever grown, newest first: A regrows the
           selected one, C regrows a mutated child, UP/DOWN choose, B goes back); it is
@@ -197,7 +198,9 @@ def frame_for(state, dex, mode, hm):
         return scene.seed_planted(state["seed"], hm)
     if mode == "info":
         return scene.info(state, hm)
-    return scene.growing(state, hm)
+    if mode == "care":
+        return scene.care(state, hm)
+    return scene.growing(state, hm, sim.fertiliser_left_s(state, now()))
 
 
 def open_dex(state, dex, back):
@@ -240,6 +243,19 @@ def handle_dex(state, dex, down):
     return "dex", False
 
 
+def handle_care(state, down, t):
+    """The care screen: A waters, C fertilises, B goes back. Both return to the plant page."""
+    if down(BUTTON_A):
+        sim.water(state, t)
+        return "growing", True
+    if down(BUTTON_C):
+        sim.fertilise(state, t)
+        return "growing", True
+    if down(BUTTON_B):
+        return "growing", True
+    return "care", False
+
+
 def handle_buttons(state, dex, mode, down):
     """`down(button)` says whether a button was just pressed.
     Returns (new_mode, changed). Mutates state and the Succudex."""
@@ -256,6 +272,8 @@ def handle_buttons(state, dex, mode, down):
         if down(BUTTON_B) or down(BUTTON_C):
             return "dex", True
         return mode, False
+    if mode == "care" and phase == sim.PHASE_GROWING:
+        return handle_care(state, down, t)
     if phase == sim.PHASE_NEW:
         if down(BUTTON_B):
             return open_dex(state, dex, "growing")
@@ -290,8 +308,10 @@ def handle_buttons(state, dex, mode, down):
         if down(BUTTON_A):
             if mode == "info":                              # the info screen's A is the Succudex
                 return open_dex(state, dex, "info")
-            sim.water(state, t)
-            return "growing", True
+            if sim.fertiliser_left_s(state, t) > 0:         # fertiliser is working: nothing left to choose
+                sim.water(state, t)
+                return "growing", True
+            return "care", True                             # otherwise A opens the care screen
         if down(BUTTON_B):
             return ("growing" if mode == "info" else "info"), True
         if down(BUTTON_C):
@@ -336,8 +356,8 @@ def set_refresh(full):
 
 
 def has_clock(state, mode):
-    """The info pages and the Succudex have no clock (nothing on them changes by the minute)."""
-    if mode in ("dex", "confirm_regrow"):
+    """The info pages, the Succudex and the care screen have no clock (nothing on them changes by the minute)."""
+    if mode in ("dex", "confirm_regrow", "care"):
         return False
     return not (state["phase"] == sim.PHASE_GROWING and mode == "info")
 

@@ -9,6 +9,7 @@
     python tools/preview.py formgrowth [TAG]   one plant per form: sprout, adult, fading
     python tools/preview.py infopages          every page of the info screen
     python tools/preview.py succudex           the Succudex: its list pages and the "replace plant?" question
+    python tools/preview.py care               the plant page, the care screen, and the plant page while fertilised
     python tools/preview.py early [TAG]        the first days of three plants (TAG names the PNG)
     python tools/preview.py lowflowers [TAG]   low, flowering plants (TAG names the PNG)
     python tools/preview.py screens            every UI screen
@@ -291,6 +292,23 @@ def cmd_succudex():
     save(sheet(frames, 2, zoom=2), "succudex.png")
 
 
+def cmd_care():
+    sd = seedlib.random_seed(random.Random(8).random)
+    sd.update(form="rosette", flowers=170, leaves=170, height=110, leaf_len=140)
+    st = sim.plant(sim.new_state(), sd, 0)
+    t = 0
+    while t < 4 * 86400:
+        t += 900
+        sim.tick(st, t)
+        if st["water"] < 0.3:
+            sim.water(st, t)
+    st["water"] = 0.55
+    frames = [render(scene.growing(st, (14, 32)), 2),
+              render(scene.care(st), 2),
+              render(scene.growing(st, (14, 32), 85 * 60), 2)]
+    save(sheet(frames, 3, zoom=2), "care.png")
+
+
 def cmd_screens():
     sd = seedlib.random_seed(random.Random(7).random)
     st = sim.plant(sim.new_state(), sd, 0)
@@ -313,6 +331,7 @@ if __name__ == "__main__":
      "forms": lambda: cmd_forms(args[0] if args else ""),
      "infopages": cmd_infopages,
      "succudex": cmd_succudex,
+     "care": cmd_care,
      "formgrowth": lambda: cmd_formgrowth(args[0] if args else ""),
      "lowflowers": lambda: cmd_lowflowers(args[0] if args else ""),
      "screens": cmd_screens}[cmd]()

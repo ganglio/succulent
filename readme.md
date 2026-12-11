@@ -22,9 +22,24 @@ Everything except `clock.now()` and `__init__.py` is plain Python and runs on a 
 
 The badge wakes every minute to redraw, so the top-right corner doubles as a clock (set `UTC_OFFSET_MIN` in `config.py`).
 
-Buttons: **A** water (after a death: plant the offspring), **B** info / back (the info page stays open until you leave it; it has no clock and refreshes every 10 minutes, set by `INFO_REFRESH_MIN`), **UP / DOWN** turn the pages of the info screen (the plant's numbers, then the genes in groups; dots show which page you are on, grey for this one and white for the others, and the arrows by them mark the two buttons), **C** reset (asks first; **A** confirms, anything else keeps the plant; after a death: plant a random seed). On the info screen **A** opens the Succudex instead of watering (the plant page still waters); it is also **B** on the welcome and death screens.
+Buttons: **A** care (opens the care screen, see below; after a death: plant the offspring), **B** info / back (the info page stays open until you leave it; it has no clock and refreshes every 10 minutes, set by `INFO_REFRESH_MIN`), **UP / DOWN** turn the pages of the info screen (the plant's numbers, then the genes in groups; dots show which page you are on, grey for this one and white for the others, and the arrows by them mark the two buttons), **C** reset (asks first; **A** confirms, anything else keeps the plant; after a death: plant a random seed). On the info screen **A** opens the Succudex; it is also **B** on the welcome and death screens.
 
 If the app crashes, the error is shown on the screen instead of failing silently.
+
+## Care and fertiliser
+
+**A** on the plant page opens the care screen, with two options:
+
+- **A, water:** a drink for the plant, +45% water, as before.
+- **C, fertilise:** for the next **two hours** the plant lives **four times as fast**. It grows, drinks
+  and ages at four times the speed, so two real hours are eight hours of its life and it will live six
+  hours less in real time (a week-long plant dies six hours sooner for each dose). **B** goes back.
+
+While the fertiliser is working the plant page shows a small sack icon with `4x` and the time left,
+and **A** is plain "water" again, so a second dose cannot be given until the first has worn off. It is
+simulated in the plant's own clock (`FERT_FACTOR` and `FERT_DURATION_S` in `sim.py`): the plant's state
+holds when the dose runs out (`fert_until`), and catching up after a sleep counts the hours before that
+moment at four times and the rest at the normal speed, so it comes out the same however the badge slept.
 
 ## The Succudex
 
@@ -199,6 +214,7 @@ stops at 100%.
 - [x] ~~The growth form stored as a category (by name) instead of a 0-255 number: a child keeps its parent's form about nine times in ten and otherwise gets a random one of the five; saved numeric forms are converted, so existing plants keep their form~~
 - [x] ~~Flowers that suit the form: pompoms on trailing plants and a daisy-like fan from the cleft on clusters~~
 - [x] ~~The Succudex: every plant ever grown, with a snapshot, that can be regrown exactly or as a mutated child~~
+- [x] ~~A care screen on A with water and fertilise: fertiliser makes the plant live four times as fast for two hours, shows an icon with the time left, and cannot be repeated while it works~~
 
 ## Develop on the desktop
 
@@ -215,6 +231,7 @@ python3 -m venv .venv && .venv/bin/pip install -r tools/requirements.txt
 .venv/bin/python tools/preview.py formgrowth   # one plant per form: sprout, adult, fading
 .venv/bin/python tools/preview.py infopages    # every page of the info screen
 .venv/bin/python tools/preview.py succudex     # the Succudex list and its replace question
+.venv/bin/python tools/preview.py care         # the plant page, the care screen and the fertilised plant page
 .venv/bin/python tools/preview.py early        # the first days of three plants
 .venv/bin/python tools/preview.py lowflowers   # low, flowering plants
 .venv/bin/python tools/make_icon.py            # redraw apps/succulent/icon.png (+ a big preview in out/)

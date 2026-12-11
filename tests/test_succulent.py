@@ -902,11 +902,12 @@ class SuccudexScreenTests(unittest.TestCase):
     def test_the_button_labels_lead_to_the_succudex(self):
         st = grown(a_seed(2), 30)
         dead = grown(a_seed(2), 14 * 24)
-        labels = lambda ops: [t for t in self.texts(ops) if t in ("succudex", "plant", "plant child", "random seed", "back", "reset", "water")]
+        labels = lambda ops: [t for t in self.texts(ops) if t in ("succudex", "plant", "plant child", "random seed", "back", "reset", "water", "care")]
         self.assertEqual(labels(scene.welcome((1, 2))), ["plant", "succudex", "plant"])
         self.assertEqual(labels(scene.dead(dead, (1, 2))), ["plant child", "succudex", "random seed"])
         self.assertEqual(labels(scene.info(st)), ["succudex", "back", "reset"])
-        self.assertEqual(labels(scene.growing(st, (1, 2))), ["water", "reset"])      # unchanged ("info" is not in my filter)
+        self.assertEqual(labels(scene.growing(st, (1, 2))), ["care", "reset"])        # A opens the care screen
+        self.assertEqual(labels(scene.growing(st, (1, 2), 3600)), ["water", "reset"])  # fertiliser working: plain water again
 
     def test_the_saved_view_can_be_the_succudex_in_any_phase(self):
         for phase_state in (sim.new_state(), grown(a_seed(1), 20), grown(a_seed(1), 14 * 24)):
@@ -914,6 +915,124 @@ class SuccudexScreenTests(unittest.TestCase):
             out = sim.sanitize(json_copy(saved))
             self.assertEqual((out["view"], out["cursor"]), ("dex", 3), phase_state["phase"])
         self.assertEqual(sim.sanitize(dict(sim.new_state(), view="info"))["view"], "growing")   # info needs a plant
+
+
+class FertiliserTests(unittest.TestCase):
+    def plant(self, **genes):
+        sd = dict(a_seed(1), thirst=0, tolerance=255, **genes)          # frugal, tough: it will not die in these tests
+        return sim.plant(sim.new_state(), sd, 0)
+
+    def test_fertilising_starts_a_two_hour_dose_that_cannot_be_repeated_until_it_is_used_up(self):
+        st = self.plant()
+        self.assertTrue(sim.fertilise(st, 100))
+        self.assertEqual(st["fert_until"], 100 + 2 * H)
+        self.assertEqual(sim.fertiliser_left_s(st, 100 + 600), 2 * H - 600)
+        self.assertFalse(sim.fertilise(st, 100 + 600))                  # still working
+        self.assertEqual(st["fert_until"], 100 + 2 * H)                 # untouched
+        self.assertFalse(sim.fertilise(st, 100 + 2 * H - 1))
+        sim.tick(st, 100 + 2 * H)                                       # it has run out
+        self.assertEqual(st["fert_until"], 0)
+        self.assertEqual(sim.fertiliser_left_s(st, 100 + 2 * H), 0)
+        self.assertTrue(sim.fertilise(st, 100 + 2 * H))                 # a new dose is fine
+
+    def test_nothing_to_fertilise_when_nothing_is_growing(self):
+        self.assertFalse(sim.fertilise(sim.new_state(), 0))
+        self.assertFalse(sim.fertilise(grown(a_seed(2), 14 * 24), 99))
+        self.assertEqual(sim.fertiliser_left_s(sim.new_state(), 0), 0)
+
+    def test_for_two_hours_the_plant_ages_and_drinks_four_times_as_fast(self):
+        plain, fed = self.plant(), self.plant()
+        sim.fertilise(fed, 0)
+        sim.tick(plain, 2 * H)
+        sim.tick(fed, 2 * H)
+        self.assertAlmostEqual(plain["age_h"], 2.0, places=6)
+        self.assertAlmostEqual(fed["age_h"], 8.0, places=6)               # 4 x as many hours of life
+        used = lambda st: 0.7 - st["water"]
+        self.assertAlmostEqual(used(fed) / used(plain), 4.0, places=6)    # and 4 x the water
+        self.assertGreater(fed["bio_h"], plain["bio_h"] * 3.9)            # it grew that much more too
+
+    def test_after_the_dose_runs_out_time_goes_back_to_normal(self):
+        st = self.plant()
+        sim.fertilise(st, 0)
+        sim.tick(st, 5 * H)                                               # 2 hours at 4x, then 3 at 1x
+        self.assertAlmostEqual(st["age_h"], 2 * 4 + 3, places=6)
+        self.assertEqual(st["fert_until"], 0)
+
+    def test_catching_up_in_one_go_or_in_tiny_steps_gives_the_same_plant(self):
+        a, b = self.plant(), self.plant()
+        sim.fertilise(a, 0)
+        sim.fertilise(b, 0)
+        sim.tick(a, 5 * H)
+        for t in range(0, 5 * H + 1, 90):                                 # the awake loop's small steps, across the expiry
+            sim.tick(b, t)
+        sim.tick(b, 5 * H)
+        for key in ("age_h", "bio_h", "water", "dry_h"):
+            self.assertAlmostEqual(a[key], b[key], places=4, msg=key)
+
+    def test_the_plant_has_a_shorter_life_in_real_time_by_six_hours(self):
+        def hour_of_death(fed):
+            st = self.plant()
+            if fed:
+                sim.fertilise(st, 0)
+            for hour in range(1, 400):
+                sim.tick(st, hour * H)
+                st["water"] = 0.9                                         # a keeper: it never goes thirsty
+                if st["phase"] == sim.PHASE_DEAD:
+                    return hour
+        plain, fed = hour_of_death(False), hour_of_death(True)
+        self.assertEqual(plain - fed, 6)                                  # 2 real hours counted as 8: six lost
+
+    def test_it_is_saved_repaired_and_cleared_with_the_plant(self):
+        import json
+        st = self.plant()
+        sim.fertilise(st, 500)
+        self.assertEqual(sim.sanitize(json.loads(json.dumps(st)))["fert_until"], 500 + 2 * H)
+        del st["fert_until"]                                              # saved before fertiliser existed
+        self.assertEqual(sim.sanitize(json.loads(json.dumps(st)))["fert_until"], 0)
+        st["fert_until"] = "later"
+        self.assertEqual(sim.sanitize(json.loads(json.dumps(st))), sim.new_state())
+        fed = self.plant()
+        sim.fertilise(fed, 0)
+        sim.reset(fed)
+        self.assertEqual(fed["fert_until"], 0)
+        again = self.plant()
+        sim.fertilise(again, 0)
+        sim.plant(again, a_seed(3), 50)                                   # a new plant is never fertilised
+        self.assertEqual(again["fert_until"], 0)
+
+
+class FertiliserScreenTests(unittest.TestCase):
+    def texts(self, ops):
+        return [op[1] for op in ops if op[0] == "text"]
+
+    def test_the_care_screen_offers_water_and_fertiliser(self):
+        st = grown(a_seed(2), 30)
+        ops = scene.care(st, (1, 2))
+        texts = self.texts(ops)
+        self.assertIn("Care", texts)
+        self.assertIn("A  Water", texts)
+        self.assertIn("C  Fertilise", texts)
+        self.assertEqual([t for t in texts if t in ("water", "back", "fertilise")], ["water", "back", "fertilise"])
+        self.assertFalse(any(t == "01:02" for t in texts))                # no clock here
+
+    def test_the_plant_page_shows_the_sack_and_the_time_left_only_while_it_works(self):
+        st = grown(a_seed(2), 30)
+        plain = scene.growing(st, (1, 2))
+        fed = scene.growing(st, (1, 2), 85 * 60)
+        self.assertNotIn("4x 1h25", self.texts(plain))
+        self.assertIn("4x 1h25", self.texts(fed))
+        self.assertGreater(len(fed), len(plain))                          # the sack's marks
+        self.assertEqual([t for t in self.texts(fed) if t in ("care", "water")], ["water"])
+        self.assertEqual([t for t in self.texts(plain) if t in ("care", "water")], ["care"])
+
+    def test_the_time_left_reads_naturally(self):
+        left = scene._left_text
+        self.assertEqual(left(7200), "2h00")
+        self.assertEqual(left(5100), "1h25")
+        self.assertEqual(left(3660), "1h01")
+        self.assertEqual(left(2400), "40m")
+        self.assertEqual(left(61), "2m")
+        self.assertEqual(left(1), "1m")                                   # never "0m" while it still works
 
 
 class SceneTests(unittest.TestCase):

@@ -15,6 +15,8 @@ from seed import gene
 STEP_H = 0.25                 # simulation step, hours
 BASE_LIFE_H = 168.0           # a week
 WATER_DOSE = 0.45             # one press of "water"
+FERT_FACTOR = 4               # while fertilised the plant lives this many times as fast...
+FERT_DURATION_S = 2 * 3600    # ...for this many (real) seconds
 FULL_SIZE_AT = 0.65           # fraction of life (in growth hours) to reach full size
 
 PHASE_NEW = "new"             # nothing planted yet
@@ -41,6 +43,7 @@ def new_state():
         "view": "growing",    # which screen was open: "growing", "info" or "dex"
         "page": 0,            # which page of the info screen was open
         "cursor": 0,          # which Succudex entry (its number) was selected
+        "fert_until": 0,      # the clock time the fertiliser runs out (0: none is working)
     }
 
 
@@ -51,7 +54,7 @@ _CAUSES = ("age", "thirst", "drowned")
 _VIEWS = ("growing", "info", "dex")
 _FLOATS = (("age_h", 1e6), ("bio_h", 1e6), ("dry_h", 1e6), ("drown_h", 1e6), ("water", 1.0))
 _INTS = (("planted_at", 1e12), ("last_tick", 1e12), ("died_at", 1e12),
-         ("generation", 1e9), ("waterings", 1e9), ("page", 1000), ("cursor", 1e9))
+         ("generation", 1e9), ("waterings", 1e9), ("page", 1000), ("cursor", 1e9), ("fert_until", 1e12))
 
 
 def sanitize(raw):
@@ -152,12 +155,19 @@ def tick(state, now):
     life = lifespan_h(sd)
     drain = drain_per_h(sd)
     cost = _drought_cost(sd)
-    remaining = (now - state["last_tick"]) / 3600.0
-    if remaining < 0:
+    real_h = (now - state["last_tick"]) / 3600.0
+    if real_h < 0:
         # The clock is behind where we last left it (reset, or set back). Leave
         # last_tick alone: the plant waits until the clock catches up, rather
         # than later being aged by however far the clock jumps forward.
         return state
+    # Fertiliser: while it lasts, an hour of real time is FERT_FACTOR hours in the plant's
+    # life (it grows, drinks and ages that much faster). `remaining` counts those hours.
+    fert_until = state.get("fert_until", 0)
+    boosted_h = 0.0
+    if fert_until > state["last_tick"]:
+        boosted_h = (min(now, fert_until) - state["last_tick"]) / 3600.0
+    remaining = boosted_h * FERT_FACTOR + (real_h - boosted_h)
     while remaining > 1e-6:
         dt = min(STEP_H, remaining)
         remaining -= dt
@@ -174,6 +184,8 @@ def tick(state, now):
             _die(state, now)
             break
     state["last_tick"] = now
+    if fert_until and now >= fert_until:
+        state["fert_until"] = 0                          # used up
     return state
 
 
@@ -214,6 +226,25 @@ def water(state, now):
         state["drown_h"] += excess * _flood_cost(state["seed"])
         return "soggy"
     return "ok"
+
+
+def fertiliser_left_s(state, now):
+    """Seconds of fertiliser left (0 if none is working, or nothing is growing)."""
+    if state["phase"] != PHASE_GROWING:
+        return 0
+    return max(0, int(state.get("fert_until", 0) - now))
+
+
+def fertilise(state, now):
+    """Fertilise the plant: for the next two hours it lives four times as fast. Not possible
+    while a dose is still working. Returns True if it started."""
+    if state["phase"] != PHASE_GROWING:
+        return False
+    tick(state, now)                                     # bring it up to date before the speed changes
+    if state["phase"] != PHASE_GROWING or state.get("fert_until", 0) > now:
+        return False
+    state["fert_until"] = int(now + FERT_DURATION_S)
+    return True
 
 
 def _die(state, now):
